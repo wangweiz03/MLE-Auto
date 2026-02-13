@@ -15,6 +15,7 @@ dependencies = [
     "langchain-text-splitters>=1.1.0",
     "langgraph>=1.0.7",
     "pandas>=3.0.0",
+    "pillow>=12.1.1",
     "py7zr>=1.1.0",
     "pypdf>=6.6.2",
     "scikit-learn>=1.8.0",

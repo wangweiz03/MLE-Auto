@@ -1,23 +1,4 @@
-playground-series-s3e14
-commonlitreadabilityprize
-playground-series-s5e1
-ghouls-goblins-and-ghosts-boo
-playground-series-s6e2
-spaceship-titanic
-playground-series-s6e1
-rossmann-store-sales
-playground-series-s4e9
-house-prices-advanced-regression-techniques
-playground-series-s4e12
-otto-group-product-classification-challenge
-playground-series-s4e6
-aerial-cactus-identification
-playground-series-s4e2
-nlp-getting-started
-playground-series-s4e3
-digit-recognizer
-playground-series-s4e8
-titanic
-playground-series-s4e10
-store-sales-time-series-forecasting
-playground-series-s3e5
+tweet-sentiment-extraction
+us-patent-phrase-to-phrase-matching
+# tgs-salt-identification-challenge
+# billion-word-imputation

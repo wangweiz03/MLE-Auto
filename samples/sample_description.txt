@@ -27,6 +27,9 @@ This dataset consists of numerous 32 x 32 thumbnail images depicting aerial phot
 - train/ - 2000 train set images
 - test/ - 500 test set images (you must predict the labels of these)
 - train.csv - the train set metadata and labels, indicates whether the image has a cactus (has_cactus = 1), Rows: 2001, Columns: id(str, null_count=0), has_cactus(bool, null_count=0)
+    - row sample: ...
 - test.csv - the test set metadata, without labels, Rows: 501, Columns: id(str, null_count=0)
+    - row sample: ...
 - sample_submission.csv - a sample submission file in the correct format, Rows: 501, Columns: id(str, null_count=0), has_cactus(bool, null_count=0)
+    - row sample: ...
 

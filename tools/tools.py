@@ -1,7 +1,5 @@
-from typing import List, Dict
 import pandas as pd
 import os
-from pathlib import Path
 
 from langchain_core.tools import tool
 
@@ -69,7 +67,7 @@ Directories always appear first.
         return f"Error: Unable to open '{path}': {str(e)}"
 
 @tool
-def get_csv_summary(csv_path: str) -> Dict:
+def get_csv_summary(csv_path: str) -> dict:
     """
     Analyzes a CSV file and returns a summary. 
     Limits analysis to the first `max_cols` columns to ensure readability and performance.
@@ -136,16 +134,25 @@ def get_csv_summary(csv_path: str) -> Dict:
         return {"error": f"Failed to analyze CSV at {csv_path}: {str(e)}"}
 
 @tool
-def read_txt_md(file_path: Path) -> str:
-    """Read .txt/.md/... with f.read()"""
+def read_txt_md(file_path: str) -> str:
+    """Display .txt/.md/... files content"""
     try:
+        # Check if the file exists and is a file before opening
+        char_limit = 2000
         with open(file_path, "r", encoding="utf-8") as f:
-            return f"File {file_path} content: {f.read()}"
+            # Read only up to the char_limit
+            content = f.read(char_limit)
+            is_truncated = len(f.read(1)) > 0
+            if is_truncated:
+                return f"File {file_path} content (truncated to {char_limit} chars):\n{content}\n... [End of preview]"
+            return f"File {file_path} content:\n{content}"
+    except UnicodeDecodeError:
+        return f"Error: File {file_path} contains non-UTF-8 characters or binary data. Ignore this file"
     except Exception as e:
-        return f"File {file_path} reading error: {e}"
+        return f"File {file_path} reading error: {e}. You may consider ignore this file"
 
 @tool
-def save(info_path: Path, content: str):
+def save(info_path: str, content: str):
     """Fully overwrite the content in fileinfo.txt"""
     with open(info_path, "a", encoding="utf-8") as f:
         f.write(content + "\n" + "-"*20 + "\n")

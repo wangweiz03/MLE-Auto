@@ -106,6 +106,7 @@ class NodeExecutor:
                           "get_csv_summary", 
                           "read_txt_md", 
                           "save"]
+        self.max_tool_call = 15
 
         self.llm_provider = OpenAILLMProvider(
             api_key=api_key,
@@ -486,8 +487,13 @@ class NodeExecutor:
         """
         message = message.strip()
         try:
-            think = message.split("<code>")[0].strip()
-            code = message.split("<code>")[1].split("</code>")[0].strip()
+            # 先分割出最后一个 <code> 之前的所有内容
+            parts = message.rsplit("<code>", 1)
+            think = parts[0].strip()
+            
+            # 在剩余部分中寻找 </code> 结束标签
+            # split("</code>", 1)[0] 取出标签内部的代码内容
+            code = parts[1].split("</code>", 1)[0].strip()
             return think, code
         except Exception:
             raise Exception(
@@ -617,7 +623,7 @@ class NodeExecutor:
                     if missing:
                         raise ValueError(
                             f"Prepare script executed successfully, but failed to "
-                            f"pass the file validation: {missing} MISSING."
+                            f"pass the file validation: {missing} MISSING. Check your NAMING."
                         )
                     
                     # Copy prepare.py
@@ -930,6 +936,10 @@ class NodeExecutor:
                     update += [HumanMessage(content="✓ File info digested")]
                     print(f"✓ File info digested for {comp_id}")
                     return {"messages": update}
+                
+            tool_messages = [tool_info.content for tool_info in state["messages"][self.todos[0]["msg_begin"]:] if isinstance(tool_info, ToolMessage)]
+            if len(tool_messages) > self.max_tool_call:
+                raise Exception(f"Tool call times exceeded maximum({self.max_tool_call}), which indicates unsafe deadloop")
             
             # load tree
             tree_file = self.structure.comp_id_dir(comp_id) / "rawtree.txt"
@@ -946,7 +956,7 @@ class NodeExecutor:
             
             response = self.llm_provider_tools.query(
                 [query[0]] +
-                [tool_info.content for tool_info in state["messages"][self.todos[0]["msg_begin"]:] if isinstance(tool_info, ToolMessage)] + 
+                tool_messages + 
                 [query[1]]
             )
             
@@ -958,12 +968,12 @@ class NodeExecutor:
                 print(f"USING TOOLS: {tool_use}")
             
         except Exception as e:
-            update += [HumanMessage(content=f"✗ File info digestion failed midway: {e}")]
+            update += [HumanMessage(content=f"✗ File info digestion failed halfway: {e}")]
             self.todos[0]["errors"].append(
                 f"File info digestion failed: {e}"
             )
             self.todos[0]["perceive"] = True
-            print(f"✗ File info digestion for {comp_id} failed midway: {e}")
+            print(f"✗ File info digestion for {comp_id} failed halfway: {e}")
             
         return {"messages": update}
         
