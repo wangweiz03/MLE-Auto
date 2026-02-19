@@ -8,5 +8,7 @@ v1.0.0(2026/02/20):
 ## Quick Start
 
 从 AutoTask 中获取任务包，放入 `competition/xxx` 下
+
 在 `main.py` 中指定名称 `TASK = "xxx"` 
+
 运行 `main.py`
