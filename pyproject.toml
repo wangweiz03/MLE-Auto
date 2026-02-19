@@ -1,5 +1,5 @@
 [project]
-name = "agent5-rag"
+name = "autotask"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"

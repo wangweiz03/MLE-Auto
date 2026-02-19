@@ -3,6 +3,7 @@ import os
 import traceback
 import shutil
 import json
+import yaml
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -32,7 +33,10 @@ from utils.prompts import (
     description_info, 
     gen_prepare_script, 
     gen_metric_script, 
-    metric_info
+    metric_info,
+    evolve_description,
+    append_info,
+    gen_solution_script
 )
 from tools.summary.summary import summary
 
@@ -124,6 +128,11 @@ class NodeExecutor:
         self.todos = todos
         self.dones = dones
         self.total = len(self.todos)
+        
+        with open(self.structure.BASE / "config.yaml", 'r', encoding='utf-8') as file:
+            self.format_yaml = yaml.safe_load(file)
+            
+        self.csv = None
     
     # ========================================================================
     # Core Data Processing Methods
@@ -157,7 +166,7 @@ class NodeExecutor:
             print(f"Downloading competition: {comp_id}")
             
             cmd = [
-                "kaggle", "competitions", "download",
+                "uv", "run", "kaggle", "competitions", "download",
                 "-c", comp_id,
                 "-p", str(target_dir),
                 "--force"
@@ -765,7 +774,8 @@ class NodeExecutor:
                         self.structure.data_dir(comp_id),
                         self.structure.utils_dir(comp_id),
                         self.structure.public_dir(comp_id),
-                        self.structure.private_dir(comp_id)
+                        self.structure.private_dir(comp_id),
+                        self.structure.evo_dir(comp_id)
                     ]
                     
                     for directory in directories:
@@ -1224,6 +1234,7 @@ class NodeExecutor:
 
         return {"messages": update}
     
+    
     # ========================================================================
     # Workflow Management Methods
     # ========================================================================
@@ -1282,6 +1293,40 @@ class NodeExecutor:
         
         return {"messages": []}
     
+    def _append_info(self, comp_id):
+        match = self.csv[self.csv["Name"] == comp_id]
+        if not match.empty:
+            row = match.iloc[0]
+            with open(self.structure.public_dir(comp_id) / "description.txt", "a", encoding="utf-8") as file:
+                file.write(append_info.format(
+                    modality=row.get('Modality', 'Unknown'),
+                    tasktype=row.get('Task', 'Unknown'),
+                    filesize=row.get('Final Size', 'Unknown'),
+                    cg=row.get('CPU/GPU', 'CPU')
+                ))
+        else:
+            print(f"Competition {comp_id} not found in CSV")
+    
+    def _create_yaml(self, comp_id):
+        data = self.format_yaml.copy()
+        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
+            description = file.read()
+        data["prompt"]["system_message"] = evolve_description.format(description=description)
+        with open(self.structure.utils_dir(comp_id) / "config.yaml", "w", encoding="utf-8") as file:
+            yaml.dump(data, file, allow_unicode=True, sort_keys=False)
+            
+    def _create_solution(self, comp_id):
+        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
+            description = file.read()
+        sample_solution = self._load_sample_file("sample_solution.py")
+        response = self.llm_provider.query(gen_solution_script.format(
+            description = description,
+            solution_sample = sample_solution
+        ))
+        _, solution_code = self._clean_code_output(response.content)
+        with open(self.structure.evo_dir(comp_id) / "init.py", "w", encoding="utf-8") as file:
+            file.write(solution_code)
+            
     def Summarize(self, state: AgentState) -> AgentState:
         """Generate final summary of all processed competitions.
         
@@ -1304,6 +1349,7 @@ class NodeExecutor:
             json_name_2=self.structure.TASK_DIR / f"traj-perv-{self.structure.TASK}.json",
             TIMEOUT=10
         )
+        self.csv = pd.read_csv(self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv")
         
         print(f"\n{'='*60}")
         print("PIPELINE COMPLETE - SUMMARY")
@@ -1314,6 +1360,12 @@ class NodeExecutor:
         failed = [task for task in self.dones if not task["success"]]
         
         print(f"\nSuccessful competitions ({len(successful)}):")
+
+        for task in successful:
+            self._append_info(task["name"])
+            self._create_yaml(task["name"])
+            self._create_solution(task["name"])
+            
         for task in successful:
             print(f"  - {task['name']}")
                 

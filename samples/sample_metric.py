@@ -11,14 +11,14 @@ class KobeBryantShotSelectionMetrics:
         self.higher_is_better = higher_is_better
         self.value = value
 
-    def evaluate(self, y_true: pd.DataFrame, y_pred: pd.DataFrame) -> float:
+    def evaluate(self, y_true: pd.DataFrame=None, y_pred: pd.DataFrame=None) -> float:
         # Calculate log loss between the predictions and the true labels.
         if self.value not in y_true.columns or self.value not in y_pred.columns:
             raise Exception(f"Both ground truth and submission must contain the '{self.value}' column.")
         
         # Calculate log loss without sorting or shot_id
         score = log_loss(y_true[self.value], y_pred[self.value])
-        return score
+        return score * (2*self.higher_is_better-1)
 
     def validate_submission(self, submission: Any, ground_truth: Any) -> str:
         if not isinstance(submission, pd.DataFrame):

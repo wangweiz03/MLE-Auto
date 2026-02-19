@@ -26,3 +26,4 @@ def summary(comps_dir_1, comps_dir_2, csv_name, json_name_1, json_name_2, TIMEOU
     if all_subdirs_2:
         print("=========================【聚合prepare轨迹】=========================")
         aggt(all_subdirs_2, "prepares.json", json_name_1)
+    

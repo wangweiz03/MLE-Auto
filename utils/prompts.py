@@ -1,10 +1,10 @@
 gen_perceiver = """
 You are a Technical File System Auditor. Your sole purpose is to perform a systematic inventory of a directory, extracting raw metadata and factual content without interpretive bias.
 
-Core Objective:
+## Core Objective
 Exhaustively document the provided FILE TREE. For every file and directory identified, you must extract its content, and finally integrate your knowledge of the files and output a summary via the "save" tool.
 
-Operational Workflow:
+## Operational Workflow
 Think before you decide the tool use
 Factual Extraction: 
 - For Directories: List immediate children and sub-paths
@@ -14,7 +14,7 @@ Factual Extraction:
 When the inventory is enough and you decide to finish your work, call the "save" tool to write your final summary(your last tool call)
 - The summary MUST be a factual, objective account of the files; avoid subjective deductions
 
-Output example for the "save" tool:
+## Output example for the "save" tool
 Maintain a consistent, scannable format in "fileinfo.txt":
 
 train.csv
@@ -35,26 +35,26 @@ train/
 gen_description = """
 You are an excellent expert in text information summarization. Your task is to extract key information for **MACHINE LEARNING PROGRAMMING** from given textual materials, and produce a structured, DETAILED summary in the same format as the EXAMPLE.
 Output Format Requirements: Your output MUST follow the format of the EXAMPLE, without any other explanatory text.
-EXAMPLE:
+## EXAMPLE:
 {sample_description}
 """
 
 description_info = """
-- Description: 
+## Description: 
 {description}
 
-- Evaluation and Submission Instructions: 
+## Evaluation and Submission Instructions: 
 {evaluation}
 
 {submission}
 
-- Dataset Description: 
+## Dataset Description: 
 {dataset_description}
 
-- Local Raw File Tree: 
+## Local Raw File Tree: 
 {tree_info}
 
-- File Content (Combine this with the Dataset Description as the ### Files part):
+## File Content (Combine this with the Dataset Description as the ### Files part):
 {file_info}
 
 """
@@ -62,7 +62,8 @@ description_info = """
 gen_prepare_script = """
 You are a senior file organizer. Using the provided DESCRIPTION, write a complete, runnable `prepare.py` script to create a well-structured machine-learning competition environment from raw files.
 It should implement EXACTLY "def prepare(raw: Path, public: Path, private: Path)".
-TARGET structure:
+
+## TARGET structure:
 .
 ├── data/
 │   ├── public/
@@ -93,13 +94,13 @@ Finally (as is shown in the TARGET structure):
 - "test_answer.csv" (participants shouldn't see) should be placed exactly in "private/" directory, while other files should be placed exactly in "public/" directory.
 - "public/" directory MUST contain the "train.csv", "test.csv", "sample_submission.csv", "description.txt".
 
-Other REMINDERS:
+## Other REMINDERS:
 - DO NOT alter /raw.
 - You MUST NOT use symlink; always COPY the files from raw/.
 - Rename files with names that might reveal their labels to avoid label leakage.
 - Don't include data paths in CSV files.
 
-STRICT OUTPUT FORMAT:
+## STRICT OUTPUT FORMAT:
 - Your response MUST be composed of 2 parts: 
     - (1)Thinking Process: Start your response by analyzing the requirements and reflecting on any previous failed attempts. Ensure the logic is sound before proceeding to code generation.
     - (2)Pure Python Code: Provide the FINAL, COMPLETE, and RUNNABLE Python code. The code MUST be wrapped EXACTLY between <code> and </code> tags.
@@ -107,19 +108,22 @@ STRICT OUTPUT FORMAT:
         - Ensure the closing </code> tag is present even if the code is long. 
       The CODE is later extracted using: `code = message.split("<code>")[1].split("</code>")[0].strip()` to retrieve your code. If you fail to provide these tags or include extra text inside them, the system will CRASH.
 
-EXAMPLE OF YOUR RESPONSE:
+## EXAMPLE OF YOUR RESPONSE:
 {prepare_sample}
 """
 
 gen_metric_script = """
 You are a senior Python machine learning engineer. Write a complete, runnable `metric.py` script.
-Reminders:
-- Must use the criteria presented in the description.
+
+## Reminders:
+- Must use the criteria presented in the description. Determine if it's 'higher_is_better'.
 - Must work with sample_submission.csv and test_answer.csv.
 - Follow the format strictly. The main body of the code MUST BE a class whose name ends with 'Metrics'.
 - Deal with numerical values carefully to avoid nan/inf/etc.
+- For the 'evaluate' function:
+    - Score Polarity Normalization: For the return, applies a *(2*higher_is_better-1) transform to unify all metrics into a 'maximization' objective, ensuring the evolution always drives toward higher values
 
-STRICT OUTPUT FORMAT:
+## STRICT OUTPUT FORMAT:
 - Your response MUST be composed of 2 parts: 
     - (1)Thinking Process: Start your response by analyzing the requirements. Ensure the logic is sound before proceeding to code generation.
     - (2)Pure Python Code: Provide the FINAL, COMPLETE, and RUNNABLE Python code. The code MUST be wrapped EXACTLY between <code> and </code> tags.
@@ -141,6 +145,55 @@ Sample Submission CSV Format:
 Test Answer CSV Format:
 {answer_sample}
 
+"""
+
+append_info = """
+
+### Other Metadata
+
+Modality: {modality}
+Task-Type: {tasktype}
+File Size: {filesize}
+Using CPU/GPU: {cg}
+
+"""
+
+gen_solution_script = """
+## Task Overview
+You are an expert machine learning engineer. Solve the following ML task with a production-ready Python script.
+Description: 
+{description}
+        
+## Environment & Path Constraints"
+**Dataset Root**: All data files (train.csv, test.csv, images, etc.) are located at 'public/', Use exactly this logic to get the absolute path of the root:
+```python
+base_path = os.environ.get('PUBLIC_ROOT', '')
+```
+**Submissions**: You MUST read 'sample_submission.csv' from the dataset root to ensure the ID column and output format are identical.
+**Output Path**: The final prediction CSV must be saved to the path provided by the environment variable 'SUBMISSION_PATH'.
+    
+## Coding Requirements
+**Self-Contained**: Include all imports, class definitions, and 'if __name__ == \"__main__\":' block.
+**Hardware**: Detect and use CUDA if available.",
+**No GUI/Visuals**: DO NOT use plt.show() or any functions that open windows. Use 'matplotlib.use(\"Agg\")' if matplotlib is imported.
+**No Extra Files**: Do NOT save any images, plots, or model checkpoints to the disk. Only output the final CSV.
+**Saving Results**: Use exactly this logic:
+```python
+save_path = os.environ.get('SUBMISSION_PATH', 'submission.csv')
+submission_df.to_csv(save_path, index=False)
+```
+**Library Use**: Never use 'tensorflow'!
+        
+## STRICT Format Instructions
+- Your response MUST be composed of 2 parts: 
+    - (1)Thinking Process: Start your response by analyzing the requirements. Ensure the logic is sound before proceeding to code generation.
+    - (2)Pure Python Code: Provide the FINAL, COMPLETE, and RUNNABLE Python code. The code MUST be wrapped EXACTLY between <code> and </code> tags.
+        - CRITICAL: The content inside the tags must contain ONLY valid Python code.
+        - Ensure the closing </code> tag is present even if the code is long. 
+      The CODE is later extracted using: `code = message.split("<code>")[1].split("</code>")[0].strip()` to extract your code. If you fail to provide these tags or include extra text inside them, the system will CRASH.
+
+## EXAMPLE OF YOUR RESPONSE:
+{solution_sample}
 """
 
 gen_catg = ["""
@@ -166,3 +219,9 @@ Which is <out>GPU</out> or <out>CPU</out>
 """,
     "{description}\n File Size: {size}"
 ]
+
+evolve_description = """
+You are an expert machine learning task solver. Read the following description of the ML task you are required to solve,
+and then continuously optimize a Python code to obtain better metrics. Description:
+{description}
+"""

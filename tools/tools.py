@@ -131,7 +131,7 @@ def get_csv_summary(csv_path: str) -> dict:
         return summary
 
     except Exception as e:
-        return {"error": f"Failed to analyze CSV at {csv_path}: {str(e)}"}
+        return {"error": f"Failed to analyze CSV at {csv_path}: {str(e)}. You may consider skipping this file"}
 
 @tool
 def read_txt_md(file_path: str) -> str:
@@ -147,13 +147,13 @@ def read_txt_md(file_path: str) -> str:
                 return f"File {file_path} content (truncated to {char_limit} chars):\n{content}\n... [End of preview]"
             return f"File {file_path} content:\n{content}"
     except UnicodeDecodeError:
-        return f"Error: File {file_path} contains non-UTF-8 characters or binary data. Ignore this file"
+        return f"Error: File {file_path} contains non-UTF-8 characters or binary data. Skip this file"
     except Exception as e:
-        return f"File {file_path} reading error: {e}. You may consider ignore this file"
+        return f"File {file_path} reading error: {e}. You may consider skipping this file"
 
 @tool
 def save(info_path: str, content: str):
-    """Fully overwrite the content in fileinfo.txt"""
+    """Fully overwrite the content in fileinfo.txt. The only EXIT of tool use. Call this to save, and terminate the tool use."""
     with open(info_path, "a", encoding="utf-8") as f:
         f.write(content + "\n" + "-"*20 + "\n")
     return f"Successfully saved to fileinfo.txt"
