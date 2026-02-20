@@ -2,9 +2,16 @@
 
 ## 日志
 
+v1.1.1(2026/02/20):
+- 实现与 OpenEvolve 系统的对接
+  - 自动化构建 `init.py`
+  - 自动化构建 `config.yaml`
+  - 把 CSV 中的 metadata 补充到 `description.txt` 中
+- 优化其他内容
+
 v1.0.1(2026/02/13): 
 - 基于 GLM-5 新测试 10+ 竞赛项目，成功率保持在高位，处理了所有 3 则失败情况
-  - 识别并修复了 uv 环境中 pillow 包缺失问题
+  - 识别并修复了 `uv` 环境中 `pillow` 包缺失问题
   - 识别 tool calling 死循环问题，引入单轮内 tool calling 上限 `self.max_tool_call` 修复
   - 识别代码段(`<code>...</code>`)提取错误情况，改进为更鲁棒的代码提取逻辑
 - 优化了工具代码，信息获取更丰富
