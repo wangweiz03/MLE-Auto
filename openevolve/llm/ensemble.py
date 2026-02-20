@@ -17,12 +17,13 @@ logger = logging.getLogger(__name__)
 class LLMEnsemble:
     """Ensemble of LLMs"""
 
-    def __init__(self, models_cfg: List[LLMModelConfig]):
+    def __init__(self, models_cfg: List[LLMModelConfig], logger):
         self.models_cfg = models_cfg
+        self.logger = logger
 
         # Initialize models from the configuration
         self.models = [
-            model_cfg.init_client(model_cfg) if model_cfg.init_client else OpenAILLM(model_cfg)
+            model_cfg.init_client(model_cfg) if model_cfg.init_client else OpenAILLM(model_cfg, self.logger)
             for model_cfg in models_cfg
         ]
 
@@ -40,20 +41,20 @@ class LLMEnsemble:
             and models_cfg[0].random_seed is not None
         ):
             self.random_state.seed(models_cfg[0].random_seed)
-            logger.debug(
+            self.logger.debug(
                 f"LLMEnsemble: Set random seed to {models_cfg[0].random_seed} for deterministic model selection"
             )
 
         # Only log if we have multiple models or this is the first ensemble
         if len(models_cfg) > 1 or not hasattr(logger, "_ensemble_logged"):
-            logger.info(
+            self.logger.info(
                 f"Initialized LLM ensemble with models: "
                 + ", ".join(
                     f"{model.name} (weight: {weight:.2f})"
                     for model, weight in zip(models_cfg, self.weights)
                 )
             )
-            logger._ensemble_logged = True
+            self.logger._ensemble_logged = True
 
     async def generate(self, prompt: str, **kwargs) -> str:
         """Generate text using a randomly selected model based on weights"""
@@ -71,7 +72,7 @@ class LLMEnsemble:
         """Sample a model from the ensemble based on weights"""
         index = self.random_state.choices(range(len(self.models)), weights=self.weights, k=1)[0]
         sampled_model = self.models[index]
-        logger.info(f"Sampled model: {vars(sampled_model)['model']}")
+        self.logger.info(f"Sampled model: {vars(sampled_model)['model']}")
         return sampled_model
 
     async def generate_multiple(self, prompt: str, n: int, **kwargs) -> List[str]:

@@ -103,12 +103,12 @@ def _lazy_init_worker_components():
     if _worker_llm_ensemble is None:
         from openevolve.llm.ensemble import LLMEnsemble
 
-        _worker_llm_ensemble = LLMEnsemble(_worker_config.llm.models)
+        _worker_llm_ensemble = LLMEnsemble(_worker_config.llm.models, logger)
 
     if _worker_prompt_sampler is None:
         from openevolve.prompt.sampler import PromptSampler
 
-        _worker_prompt_sampler = PromptSampler(_worker_config.prompt)
+        _worker_prompt_sampler = PromptSampler(_worker_config.prompt, logger)
 
     if _worker_evaluator is None:
         from openevolve.evaluator import Evaluator
@@ -116,8 +116,8 @@ def _lazy_init_worker_components():
         from openevolve.prompt.sampler import PromptSampler
 
         # Create evaluator-specific components
-        evaluator_llm = LLMEnsemble(_worker_config.llm.evaluator_models)
-        evaluator_prompt = PromptSampler(_worker_config.prompt)
+        evaluator_llm = LLMEnsemble(_worker_config.llm.evaluator_models, logger)
+        evaluator_prompt = PromptSampler(_worker_config.prompt, logger)
         evaluator_prompt.set_templates("evaluator_system_message")
 
         _worker_evaluator = Evaluator(
@@ -127,6 +127,7 @@ def _lazy_init_worker_components():
             evaluator_prompt,
             database=None,  # No shared database in worker
             suffix=getattr(_worker_config, "file_suffix", ".py"),
+            logger=logger
         )
 
 
@@ -283,12 +284,14 @@ class ProcessParallelController:
         database: ProgramDatabase,
         evolution_tracer=None,
         file_suffix: str = ".py",
+        logger=None
     ):
         self.config = config
         self.evaluation_file = evaluation_file
         self.database = database
         self.evolution_tracer = evolution_tracer
         self.file_suffix = file_suffix
+        self.logger = logger
 
         self.executor: Optional[ProcessPoolExecutor] = None
         self.shutdown_event = mp.Event()
@@ -298,7 +301,7 @@ class ProcessParallelController:
         self.num_workers = config.evaluator.parallel_evaluations
         self.num_islands = config.database.num_islands
 
-        logger.info(f"Initialized process parallel controller with {self.num_workers} workers")
+        self.logger.info(f"Initialized process parallel controller with {self.num_workers} workers")
 
     def _serialize_config(self, config: Config) -> dict:
         """Serialize config object to a dictionary that can be pickled"""
@@ -352,10 +355,10 @@ class ProcessParallelController:
             "initargs": (config_dict, self.evaluation_file, current_env),
         }
         if sys.version_info >= (3, 11):
-            logger.info(f"Set max {self.config.max_tasks_per_child} tasks per child")
+            self.logger.info(f"Set max {self.config.max_tasks_per_child} tasks per child")
             executor_kwargs["max_tasks_per_child"] = self.config.max_tasks_per_child
         elif self.config.max_tasks_per_child is not None:
-            logger.warn(
+            self.logger.warn(
                 "max_tasks_per_child is only supported in Python 3.11+. "
                 "Ignoring max_tasks_per_child and using spawn start method."
             )
@@ -363,7 +366,7 @@ class ProcessParallelController:
 
         # Create process pool with initializer
         self.executor = ProcessPoolExecutor(**executor_kwargs)
-        logger.info(f"Started process pool with {self.num_workers} processes")
+        self.logger.info(f"Started process pool with {self.num_workers} processes")
 
     def stop(self) -> None:
         """Stop the process pool"""
@@ -373,11 +376,11 @@ class ProcessParallelController:
             self.executor.shutdown(wait=True)
             self.executor = None
 
-        logger.info("Stopped process pool")
+        self.logger.info("Stopped process pool")
 
     def request_shutdown(self) -> None:
         """Request graceful shutdown"""
-        logger.info("Graceful shutdown requested...")
+        self.logger.info("Graceful shutdown requested...")
         self.shutdown_event.set()
 
     def _create_database_snapshot(self) -> Dict[str, Any]:
@@ -418,7 +421,7 @@ class ProcessParallelController:
 
         total_iterations = start_iteration + max_iterations
 
-        logger.info(
+        self.logger.info(
             f"Starting process-based evolution from iteration {start_iteration} "
             f"for {max_iterations} iterations (total: {total_iterations})"
         )
@@ -450,13 +453,13 @@ class ProcessParallelController:
         if early_stopping_enabled:
             best_score = float("-inf")
             iterations_without_improvement = 0
-            logger.info(
+            self.logger.info(
                 f"Early stopping enabled: patience={self.config.early_stopping_patience}, "
                 f"threshold={self.config.convergence_threshold}, "
                 f"metric={self.config.early_stopping_metric}"
             )
         else:
-            logger.info("Early stopping disabled")
+            self.logger.info("Early stopping disabled")
 
         # Process results as they complete
         while (
@@ -484,7 +487,7 @@ class ProcessParallelController:
                 result = future.result(timeout=timeout_seconds)
 
                 if result.error:
-                    logger.warning(f"Iteration {completed_iteration} error: {result.error}")
+                    self.logger.warning(f"Iteration {completed_iteration} error: {result.error}")
                 elif result.child_program_dict:
                     # Reconstruct program from dict
                     child_program = Program(**result.child_program_dict)
@@ -546,12 +549,12 @@ class ProcessParallelController:
 
                     # Check migration
                     if self.database.should_migrate():
-                        logger.info(f"Performing migration at iteration {completed_iteration}")
+                        self.logger.info(f"Performing migration at iteration {completed_iteration}")
                         self.database.migrate_programs()
                         self.database.log_island_status()
 
                     # Log progress
-                    logger.info(
+                    self.logger.info(
                         f"Iteration {completed_iteration}: "
                         f"Program {child_program.id} "
                         f"(parent: {result.parent_id}) "
@@ -565,7 +568,7 @@ class ProcessParallelController:
                                 for k, v in child_program.metrics.items()
                             ]
                         )
-                        logger.info(f"Metrics: {metrics_str}")
+                        self.logger.info(f"Metrics: {metrics_str}")
 
                         # Check if this is the first program without combined_score
                         if not hasattr(self, "_warned_about_combined_score"):
@@ -576,7 +579,7 @@ class ProcessParallelController:
                             and not self._warned_about_combined_score
                         ):
                             avg_score = safe_numeric_average(child_program.metrics)
-                            logger.warning(
+                            self.logger.warning(
                                 f"⚠️  No 'combined_score' metric found in evaluation results. "
                                 f"Using average of all numeric metrics ({avg_score:.4f}) for evolution guidance. "
                                 f"For better evolution results, please modify your evaluator to return a 'combined_score' "
@@ -586,7 +589,7 @@ class ProcessParallelController:
 
                     # Check for new best
                     if self.database.best_program_id == child_program.id:
-                        logger.info(
+                        self.logger.info(
                             f"🌟 New best solution found at iteration {completed_iteration}: "
                             f"{child_program.id}"
                         )
@@ -597,7 +600,7 @@ class ProcessParallelController:
                         completed_iteration > 0
                         and completed_iteration % self.config.checkpoint_interval == 0
                     ):
-                        logger.info(
+                        self.logger.info(
                             f"Checkpoint interval reached at iteration {completed_iteration}"
                         )
                         self.database.log_island_status()
@@ -610,7 +613,7 @@ class ProcessParallelController:
                             "combined_score" in child_program.metrics
                             and child_program.metrics["combined_score"] >= target_score
                         ):
-                            logger.info(
+                            self.logger.info(
                                 f"Target score {target_score} reached at iteration {completed_iteration}"
                             )
                             break
@@ -626,7 +629,7 @@ class ProcessParallelController:
                             current_score = safe_numeric_average(child_program.metrics)
                         else:
                             # User specified a custom metric that doesn't exist
-                            logger.warning(
+                            self.logger.warning(
                                 f"Early stopping metric '{self.config.early_stopping_metric}' not found, using safe numeric average"
                             )
                             current_score = safe_numeric_average(child_program.metrics)
@@ -637,12 +640,12 @@ class ProcessParallelController:
                             if improvement >= self.config.convergence_threshold:
                                 best_score = current_score
                                 iterations_without_improvement = 0
-                                logger.debug(
+                                self.logger.debug(
                                     f"New best score: {best_score:.4f} (improvement: {improvement:+.4f})"
                                 )
                             else:
                                 iterations_without_improvement += 1
-                                logger.debug(
+                                self.logger.debug(
                                     f"No improvement: {iterations_without_improvement}/{self.config.early_stopping_patience}"
                                 )
 
@@ -652,7 +655,7 @@ class ProcessParallelController:
                                 >= self.config.early_stopping_patience
                             ):
                                 self.early_stopping_triggered = True
-                                logger.info(
+                                self.logger.info(
                                     f"🛑 Early stopping triggered at iteration {completed_iteration}: "
                                     f"No improvement for {iterations_without_improvement} iterations "
                                     f"(best score: {best_score:.4f})"
@@ -660,7 +663,7 @@ class ProcessParallelController:
                                 break
 
             except FutureTimeoutError:
-                logger.error(
+                self.logger.error(
                     f"⏰ Iteration {completed_iteration} timed out after {timeout_seconds}s "
                     f"(evaluator timeout: {self.config.evaluator.timeout}s + 30s buffer). "
                     f"Canceling future and continuing with next iteration."
@@ -668,7 +671,7 @@ class ProcessParallelController:
                 # Cancel the future to clean up the process
                 future.cancel()
             except Exception as e:
-                logger.error(f"Error processing result from iteration {completed_iteration}: {e}")
+                self.logger.error(f"Error processing result from iteration {completed_iteration}: {e}")
 
             completed_iterations += 1
 
@@ -694,17 +697,17 @@ class ProcessParallelController:
 
         # Handle shutdown
         if self.shutdown_event.is_set():
-            logger.info("Shutdown requested, canceling remaining evaluations...")
+            self.logger.info("Shutdown requested, canceling remaining evaluations...")
             for future in pending_futures.values():
                 future.cancel()
 
         # Log completion reason
         if self.early_stopping_triggered:
-            logger.info("✅ Evolution completed - Early stopping triggered due to convergence")
+            self.logger.info("✅ Evolution completed - Early stopping triggered due to convergence")
         elif self.shutdown_event.is_set():
-            logger.info("✅ Evolution completed - Shutdown requested")
+            self.logger.info("✅ Evolution completed - Shutdown requested")
         else:
-            logger.info("✅ Evolution completed - Maximum iterations reached")
+            self.logger.info("✅ Evolution completed - Maximum iterations reached")
 
         return self.database.get_best_program()
 
@@ -738,5 +741,5 @@ class ProcessParallelController:
             return future
 
         except Exception as e:
-            logger.error(f"Error submitting iteration {iteration}: {e}")
+            self.logger.error(f"Error submitting iteration {iteration}: {e}")
             return None

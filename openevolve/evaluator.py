@@ -1,5 +1,5 @@
 """
-Evaluation system for OpenEvolve - Optimized for Class-based Metrics
+Evaluation system for OpenEvolve - Optimized for Adaptive & Robust Metrics
 """
 
 import asyncio
@@ -12,12 +12,13 @@ import tempfile
 import time
 import uuid
 import re
+import math
 import traceback
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
-# from functools import partial
 
 import pandas as pd
+import numpy as np
 
 from openevolve.config import EvaluatorConfig
 from openevolve.database import ProgramDatabase
@@ -31,7 +32,8 @@ logger = logging.getLogger(__name__)
 
 class Evaluator:
     """
-    Evaluates programs by running them as subprocesses and scoring via a Metrics class.
+    Evaluates programs with adaptive normalization and robust error handling.
+    Maintains full compatibility with OpenEvolve framework components.
     """
 
     def __init__(
@@ -41,7 +43,8 @@ class Evaluator:
         llm_ensemble: Optional[LLMEnsemble] = None,
         prompt_sampler: Optional[PromptSampler] = None,
         database: Optional[ProgramDatabase] = None,
-        suffix: Optional[str] = ".py"
+        suffix: Optional[str] = ".py",
+        logger = None
     ):
         self.config = config
         self.evaluation_file = evaluation_file
@@ -49,33 +52,33 @@ class Evaluator:
         self.llm_ensemble = llm_ensemble
         self.prompt_sampler = prompt_sampler
         self.database = database
+        self.logger = logger or logging.getLogger(__name__)
 
-        # 并发任务池
+        # 核心：并发任务池（保留）
         self.task_pool = TaskPool(max_concurrency=config.parallel_evaluations)
         
-        # 挂起附件存储（用于记录错误日志等）
+        # 挂起附件存储（保留）
         self._pending_artifacts: Dict[str, Dict[str, Union[str, bytes]]] = {}
 
-        # 核心：加载以 Metrics 结尾的评价类
+        # 核心状态
         self.metrics_instance = None
+        self.higher_is_better = True 
         self._load_metrics_class()
 
-        logger.info(f"Initialized evaluator with {evaluation_file} (Metrics class mode)")
-
+        self.logger.info(f"Initialized adaptive evaluator with {evaluation_file}")
+        
     def get_pending_artifacts(self, program_id: str) -> Optional[Dict[str, Union[str, bytes]]]:
         """
         Get and clear pending artifacts for a program
-
         Args:
             program_id: Program ID
-
         Returns:
             Artifacts dictionary or None if not found
         """
         return self._pending_artifacts.pop(program_id, None)
     
     def _load_metrics_class(self) -> None:
-        """从文件中动态加载以 Metrics 结尾的类"""
+        """从文件中动态加载以 Metrics 结尾的类，并提取方向属性"""
         if not os.path.exists(self.evaluation_file):
             raise ValueError(f"Evaluation file {self.evaluation_file} not found")
 
@@ -89,7 +92,6 @@ class Evaluator:
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
 
-            # 寻找 Metrics 类
             metrics_class = None
             for attr_name in dir(module):
                 if attr_name.endswith("Metrics") and attr_name != "BaseMetrics":
@@ -99,143 +101,215 @@ class Evaluator:
                         break
             
             if metrics_class is None:
-                raise AttributeError(f"No class ending with 'Metrics' found in {self.evaluation_file}")
+                raise AttributeError(f"No Metrics class found in {self.evaluation_file}")
 
             self.metrics_instance = metrics_class()
+            # 自动识别评估方向
+            self.higher_is_better = getattr(self.metrics_instance, 'higher_is_better', True)
             self.evaluate_function = self.metrics_instance.evaluate
-            logger.info(f"Loaded metrics class: {metrics_class.__name__}")
-        except Exception as e:
-            logger.error(f"Failed to load evaluation class: {str(e)}")
+            self.logger.info(f"Loaded {metrics_class.__name__}. Higher_is_better: {self.higher_is_better}")
+        except Exception:
+            self.logger.error(f"Failed to load evaluation class:\n{traceback.format_exc()}")
             raise
 
+    def normalize_score(self, raw_score: Any) -> float:
+            """
+            修复后的归一化逻辑：
+            1. 严格拦截错误哨兵值。
+            2. 确保在切换点连续且全局单调。
+            3. 区分 HIB 和 LIB 逻辑。
+            """
+            # --- 1. 哨兵值与非法值拦截 ---
+            # 显式识别失败状态，直接返回最低惩罚分
+            if raw_score is None: return -1e9
+            
+            val = raw_score
+            if isinstance(raw_score, dict):
+                val = raw_score.get('score', next(iter(raw_score.values())))
+
+            try:
+                x = float(val)
+            except (ValueError, TypeError): 
+                return -1e9
+
+            # 如果是框架定义的失败哨兵值，直接返回，不参与后续计算
+            if x <= -1e8: 
+                return -1e9
+                
+            if math.isnan(x) or math.isinf(x): 
+                return -1e9
+
+            # --- 2. 归一化计算 ---
+            if self.higher_is_better:
+                # 目标：将 (-inf, +inf) 映射到 (-inf, 1.0)
+                # 使用分段连续函数
+                if x <= 1.0:
+                    return x  # 0.9 还是 0.9
+                else:
+                    # 对于 > 1 的部分，使用平滑对数压缩并平移，确保从 1.0 开始连续增长
+                    # formula: 1.0 + log10(x) / (1.0 + log10(x)) -> 这个不妥，依然有上限
+                    # 简单平滑处理：1.0 + (x-1)/(x) 确保单调递增且大于1
+                    return 1.0 + (math.log10(x) / (1.0 + math.log10(x)))
+            else:
+                # LIB: 越小越好 (Loss)。目标：x=0 -> 1.0, x=+inf -> 0.0
+                # 使用 1 / (1 + x) 的变体，但在 x < 0 时需特殊处理
+                y = float(x)
+                if y < 0:
+                    # 如果 Loss 出现负数（不常见但需健壮），分数值应 > 1.0
+                    return 1.0 + abs(y) / (1.0 + abs(y))
+                else:
+                    # 标准 LIB 映射：0 -> 1.0, 1 -> 0.5, 10 -> 0.09, 100 -> 0.01
+                    # 为了对抗大量级 Loss，使用对数平滑映射
+                    if y <= 1.0:
+                        return 1.0 - (y * 0.5) # 0->1.0, 1->0.5 线性过渡
+                    else:
+                        # y > 1 时使用对数压缩，接续 0.5 这个点
+                        # 1.0 / (1.0 + log10(1 + y)) 这种形式更稳
+                        return 0.5 / (math.log10(y) + 1.0)
+
     async def evaluate_program(self, program_code: str, program_id: str = "") -> Dict[str, float]:
-        """评估程序主入口（包含重试和 LLM 反馈逻辑）"""
+        """评估程序主入口（保留原有的 attempt 和 LLM 反馈逻辑）"""
         start_time = time.time()
         program_id_str = f" {program_id}" if program_id else ""
         artifacts_enabled = os.environ.get("ENABLE_ARTIFACTS", "true").lower() == "true"
 
         last_exception = None
         for attempt in range(self.config.max_retries + 1):
-            with tempfile.NamedTemporaryFile(suffix=self.program_suffix, delete=False) as temp_file:
-                temp_file.write(program_code.encode("utf-8"))
-                temp_file_path = temp_file.name
-
+            temp_file_path = None
             try:
-                # 1. 直接评估（运行代码 + 计算指标）
+                with tempfile.NamedTemporaryFile(suffix=self.program_suffix, delete=False) as tf:
+                    tf.write(program_code.encode("utf-8"))
+                    temp_file_path = tf.name
+
+                # 1. 物理评估（运行子进程）
                 result = await self._direct_evaluate(temp_file_path)
                 eval_result = self._process_evaluation_result(result)
+                
+                # 2. 归一化处理
+                raw_data = eval_result.metrics.get("raw_score", -1e9)
+                perf_score = self.normalize_score(raw_data)
 
-                # 2. 如果开启了 LLM 反馈（对代码质量打分）
+                # 如果评估彻底失败，跳过混合直接进入下一次尝试或返回错误
+                if perf_score <= -1e8:
+                    if artifacts_enabled and program_id:
+                        self._pending_artifacts.setdefault(program_id, {}).update(eval_result.artifacts)
+                    raise RuntimeError("Evaluation returned invalid score")
+
+                # 3. LLM 反馈逻辑（保持 70/30 权重）
+                combined_score = perf_score
                 if self.config.use_llm_feedback and self.llm_ensemble:
-                    llm_result = await self._llm_evaluate(program_code, program_id=program_id)
-                    llm_eval_result = self._process_evaluation_result(llm_result)
+                    llm_res = await self._llm_evaluate(program_code, program_id=program_id)
+                    llm_eval_res = self._process_evaluation_result(llm_res)
+                    llm_raw = llm_eval_res.metrics.get("llm_average", 0.5)
                     
-                    # 混合分数计算 (70% 性能, 30% LLM 质量评价)
-                    acc = eval_result.metrics.get("combined_score", 0.0)
-                    llm_score = llm_eval_result.metrics.get("llm_average", 0.0)
-                    eval_result.metrics["combined_score"] = acc * 0.7 + llm_score * 0.3
+                    # 归一化 LLM 分数 (假设 LLM 默认打分 0-10 或 0-1)
+                    llm_norm = llm_raw / 10.0 if llm_raw > 1.0 else max(0.0, llm_raw)
+                    combined_score = perf_score * 0.7 + llm_norm * 0.3
 
-                # 3. 记录结果
-                if artifacts_enabled and program_id and eval_result.has_artifacts():
-                    if program_id not in self._pending_artifacts:
-                        self._pending_artifacts[program_id] = {}
-                    self._pending_artifacts[program_id].update(eval_result.artifacts)
+                # 构建返回指标字典
+                final_metrics = {"combined_score": combined_score}
+                if isinstance(raw_data, dict):
+                    final_metrics.update({f"raw_{k}": v for k, v in raw_data.items()})
+                else:
+                    final_metrics["raw_performance"] = raw_data
 
-                logger.info(f"Evaluated{program_id_str} in {time.time()-start_time:.2f}s: {format_metrics_safe(eval_result.metrics)}")
-                return eval_result.metrics
+                # 4. 记录 Artifacts
+                if artifacts_enabled and program_id:
+                    self._pending_artifacts.setdefault(program_id, {}).update(eval_result.artifacts)
 
-            except asyncio.TimeoutError:
-                logger.warning(f"Timeout for{program_id_str}")
-                return {"combined_score": 0.0, "timeout": 1.0}
+                self.logger.info(f"Evaluated{program_id_str} in {time.time()-start_time:.2f}s: Combined={combined_score:.4f}")
+                return final_metrics
+
             except Exception as e:
                 last_exception = e
-                logger.warning(f"Attempt {attempt+1} failed: {str(e)}")
+                self.logger.warning(f"Attempt {attempt+1} failed for{program_id_str}: {str(e)}")
                 if attempt < self.config.max_retries:
                     await asyncio.sleep(1.0)
             finally:
-                if os.path.exists(temp_file_path):
+                if temp_file_path and os.path.exists(temp_file_path):
                     os.unlink(temp_file_path)
 
-        logger.error(f"All retries failed for{program_id_str}. Last error: {str(last_exception)}")
-        return {"combined_score": 0.0, "error": 1.0}
+        self.logger.error(f"All retries failed for{program_id_str}. Last error: {str(last_exception)}")
+        return {"combined_score": -1e9, "error": 1.0}
 
     async def _direct_evaluate(self, program_path: str) -> EvaluationResult:
-        """
-        执行子进程运行 LLM 代码，并读取生成的 CSV 进行打分
-        """
+        """运行子进程并调用 Metrics 类，增强了错误信息的捕获"""
         unique_id = uuid.uuid4().hex[:8]
         temp_out = Path(tempfile.gettempdir()) / f"sub_{unique_id}.csv"
+        artifacts = {"stdout": "", "stderr": "", "traceback": ""}
         
         try:
-            # A. 运行 LLM 代码
-            async def run_code():
-                env = os.environ.copy()
-                env["PUBLIC_ROOT"] = self.config.public_root
-                env["SUBMISSION_PATH"] = str(temp_out)
-                process = await asyncio.create_subprocess_exec(
-                    sys.executable, program_path,
-                    env=env,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE
-                )
-                stdout, stderr = await process.communicate()
-                if process.returncode != 0:
-                    raise RuntimeError(f"Runtime Error: {stderr.decode()}")
+            env = os.environ.copy()
+            env["PUBLIC_ROOT"] = self.config.public_root
+            env["SUBMISSION_PATH"] = str(temp_out)
 
-            await asyncio.wait_for(run_code(), timeout=self.config.timeout)
-
-            # B. 读取并评价
-            if not temp_out.exists():
-                return EvaluationResult(metrics={"combined_score": 0.0}, artifacts={"error": "No submission generated"})
-
-            y_true_df = pd.read_csv(self.config.y_true)
-            y_pred_df = pd.read_csv(temp_out)
-            loop = asyncio.get_event_loop()
-            
-            # 使用 partial 显式传递 y_pred
-            # eval_call = partial(self.metrics_instance.evaluate, y_true=y_true_df, y_pred=y_pred_df)
-            # score = await loop.run_in_executor(None, eval_call)
-            score = await loop.run_in_executor(
-                None, 
-                lambda: self.metrics_instance.evaluate(y_true=y_true_df, y_pred=y_pred_df)
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, program_path,
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
             )
 
-            return EvaluationResult(metrics={"combined_score": float(score)})
+            try:
+                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=self.config.timeout)
+                artifacts["stdout"] = stdout.decode(errors='replace')
+                artifacts["stderr"] = stderr.decode(errors='replace')
+                
+                if process.returncode != 0:
+                    return EvaluationResult(metrics={"raw_score": -1e9}, artifacts=artifacts)
+            except asyncio.TimeoutError:
+                process.kill()
+                artifacts["error"] = "Execution Timeout"
+                return EvaluationResult(metrics={"raw_score": -1e9}, artifacts=artifacts)
+
+            if not temp_out.exists():
+                artifacts["error"] = "No CSV output from program"
+                return EvaluationResult(metrics={"raw_score": -1e9}, artifacts=artifacts)
+
+            # 读取并计算指标
+            y_true_df = pd.read_csv(self.config.y_true)
+            y_pred_df = pd.read_csv(temp_out)
+            
+            loop = asyncio.get_event_loop()
+            try:
+                # 兼容 evaluate(y_true, y_pred) 调用
+                score = await loop.run_in_executor(
+                    None, 
+                    lambda: self.metrics_instance.evaluate(y_true=y_true_df, y_pred=y_pred_df)
+                )
+                return EvaluationResult(metrics={"raw_score": score}, artifacts=artifacts)
+            except Exception:
+                artifacts["traceback"] = traceback.format_exc()
+                return EvaluationResult(metrics={"raw_score": -1e9}, artifacts=artifacts)
 
         finally:
             if temp_out.exists():
                 os.remove(temp_out)
 
     def _process_evaluation_result(self, result: Any) -> EvaluationResult:
+        """保留原有的结果转换逻辑"""
         if isinstance(result, dict):
             return EvaluationResult.from_dict(result)
-        return result if isinstance(result, EvaluationResult) else EvaluationResult(metrics={"error": 0.0})
+        return result if isinstance(result, EvaluationResult) else EvaluationResult(metrics={"error": -1e9})
 
     async def _llm_evaluate(self, program_code: str, program_id: str = "") -> EvaluationResult:
-        """（保留功能）调用 LLM 对代码进行主观打分"""
+        """增强的代码质量打分解析逻辑"""
         if not self.llm_ensemble: return EvaluationResult(metrics={})
         try:
-            prompt = self.prompt_sampler.build_prompt(
-                current_program=program_code, template_key="evaluation"
-            )
+            prompt = self.prompt_sampler.build_prompt(current_program=program_code, template_key="evaluation")
             responses = await self.llm_ensemble.generate_all_with_context(
                 prompt["system"], [{"role": "user", "content": prompt["user"]}]
             )
             
-            # 简单的正则提取 JSON 打分
-            avg_score = 0.0
-            valid_responses = 0
+            scores = []
             for resp in responses:
-                match = re.search(r'"score":\s*(\d+\.?\d*)', resp)
+                # 更加健壮的正则，支持各种 JSON 格式变化
+                match = re.search(r'"score":\s*"?(\d+\.?\d*)"?', resp)
                 if match:
-                    avg_score += float(match.group(1))
-                    valid_responses += 1
+                    scores.append(float(match.group(1)))
             
-            final_llm_avg = (avg_score / valid_responses) if valid_responses > 0 else 0.0
-            return EvaluationResult(metrics={"llm_average": final_llm_avg})
-        except:
-            return EvaluationResult(metrics={})
-
-    async def evaluate_multiple(self, programs: List[Tuple[str, str]]) -> List[Dict[str, float]]:
-        tasks = [self.task_pool.create_task(self.evaluate_program, code, pid) for code, pid in programs]
-        return await asyncio.gather(*tasks)
+            # 如果 LLM 解析完全失败，给予中等分数 0.5，避免直接抛弃该个体
+            avg = sum(scores) / len(scores) if scores else 0.5
+            return EvaluationResult(metrics={"llm_average": avg})
+        except Exception:
+            return EvaluationResult(metrics={"llm_average": 0.5})

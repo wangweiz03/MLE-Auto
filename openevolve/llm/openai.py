@@ -21,6 +21,7 @@ class OpenAILLM(LLMInterface):
     def __init__(
         self,
         model_cfg: Optional[dict] = None,
+        logger = None,
     ):
         self.model = model_cfg.name
         self.system_message = model_cfg.system_message
@@ -34,6 +35,7 @@ class OpenAILLM(LLMInterface):
         self.api_key = model_cfg.api_key
         self.random_seed = getattr(model_cfg, "random_seed", None)
         self.reasoning_effort = getattr(model_cfg, "reasoning_effort", None)
+        self.logger = logger
 
         # Set up API client
         # OpenAI client requires max_retries to be int, not None
@@ -47,11 +49,11 @@ class OpenAILLM(LLMInterface):
 
         # Only log unique models to reduce duplication
         if not hasattr(logger, "_initialized_models"):
-            logger._initialized_models = set()
+            self.logger._initialized_models = set()
 
-        if self.model not in logger._initialized_models:
-            logger.info(f"Initialized OpenAI LLM with model: {self.model}")
-            logger._initialized_models.add(self.model)
+        if self.model not in self.logger._initialized_models:
+            self.logger.info(f"Initialized OpenAI LLM with model: {self.model}")
+            self.logger._initialized_models.add(self.model)
 
     async def generate(self, prompt: str, **kwargs) -> str:
         """Generate text from a prompt"""
@@ -125,7 +127,7 @@ class OpenAILLM(LLMInterface):
         seed = kwargs.get("seed", self.random_seed)
         if seed is not None:
             if self.api_base == "https://generativelanguage.googleapis.com/v1beta/openai/":
-                logger.warning(
+                self.logger.warning(
                     "Skipping seed parameter as Google AI Studio endpoint doesn't support it. "
                     "Reproducibility may be limited."
                 )
@@ -143,19 +145,19 @@ class OpenAILLM(LLMInterface):
                 return response
             except asyncio.TimeoutError:
                 if attempt < retries:
-                    logger.warning(f"Timeout on attempt {attempt + 1}/{retries + 1}. Retrying...")
+                    self.logger.warning(f"Timeout on attempt {attempt + 1}/{retries + 1}. Retrying...")
                     await asyncio.sleep(retry_delay)
                 else:
-                    logger.error(f"All {retries + 1} attempts failed with timeout")
+                    self.logger.error(f"All {retries + 1} attempts failed with timeout")
                     raise
             except Exception as e:
                 if attempt < retries:
-                    logger.warning(
+                    self.logger.warning(
                         f"Error on attempt {attempt + 1}/{retries + 1}: {str(e)}. Retrying..."
                     )
                     await asyncio.sleep(retry_delay)
                 else:
-                    logger.error(f"All {retries + 1} attempts failed with error: {str(e)}")
+                    self.logger.error(f"All {retries + 1} attempts failed with error: {str(e)}")
                     raise
 
     async def _call_api(self, params: Dict[str, Any]) -> str:
@@ -166,7 +168,7 @@ class OpenAILLM(LLMInterface):
             None, lambda: self.client.chat.completions.create(**params)
         )
         # Logging of system prompt, user message and response content
-        logger = logging.getLogger(__name__)
-        logger.debug(f"API parameters: {params}")
-        logger.debug(f"API response: {response.choices[0].message.content}")
+        # logger = logging.getLogger(__name__)
+        self.logger.debug(f"API parameters: {params}")
+        self.logger.debug(f"API response: {response.choices[0].message.content}")
         return response.choices[0].message.content

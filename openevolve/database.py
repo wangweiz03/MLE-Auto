@@ -105,8 +105,9 @@ class ProgramDatabase:
     It also tracks the absolute best program separately to ensure it's never lost.
     """
 
-    def __init__(self, config: DatabaseConfig):
+    def __init__(self, config: DatabaseConfig, logger):
         self.config = config
+        self.logger = logger
 
         # In-memory program storage
         self.programs: Dict[str, Program] = {}
@@ -158,7 +159,7 @@ class ProgramDatabase:
             import random
 
             random.seed(config.random_seed)
-            logger.debug(f"Database: Set random seed to {config.random_seed}")
+            self.logger.debug(f"Database: Set random seed to {config.random_seed}")
 
         # Diversity caching infrastructure
         self.diversity_cache: Dict[int, Dict[str, Union[float, float]]] = (
@@ -183,7 +184,7 @@ class ProgramDatabase:
                 dim: self.feature_bins for dim in config.feature_dimensions
             }
 
-        logger.info(f"Initialized program database with {len(self.programs)} programs")
+        self.logger.info(f"Initialized program database with {len(self.programs)} programs")
 
         # Novelty judge setup
         from openevolve.embedding import EmbeddingClient
@@ -227,18 +228,18 @@ class ProgramDatabase:
             if parent and "island" in parent.metadata:
                 # Child inherits parent's island to maintain island isolation
                 island_idx = parent.metadata["island"]
-                logger.debug(
+                self.logger.debug(
                     f"Program {program.id} inheriting island {island_idx} from parent {program.parent_id}"
                 )
             else:
                 # Parent not found or has no island, use current_island
                 island_idx = self.current_island
                 if parent:
-                    logger.warning(
+                    self.logger.warning(
                         f"Parent {program.parent_id} has no island metadata, using current_island {island_idx}"
                     )
                 else:
-                    logger.warning(
+                    self.logger.warning(
                         f"Parent {program.parent_id} not found, using current_island {island_idx}"
                     )
         elif target_island is not None:
@@ -252,7 +253,7 @@ class ProgramDatabase:
 
         # Novelty check before adding
         if not self._is_novel(program.id, island_idx):
-            logger.debug(
+            self.logger.debug(
                 f"Program {program.id} failed in novelty check and won't be added in the island {island_idx}"
             )
             return program.id  # Do not add non-novel program
@@ -268,7 +269,7 @@ class ProgramDatabase:
             if existing_program_id not in self.programs:
                 # Stale reference, replace it
                 should_replace = True
-                logger.debug(
+                self.logger.debug(
                     f"Replacing stale program reference {existing_program_id} in island {island_idx} feature map"
                 )
             else:
@@ -284,14 +285,14 @@ class ProgramDatabase:
 
             if feature_key not in island_feature_map:
                 # New cell occupation in this island
-                logger.info(
+                self.logger.info(
                     "New MAP-Elites cell occupied in island %d: %s", island_idx, coords_dict
                 )
                 # Check coverage milestone for this island
                 total_possible_cells = self.feature_bins ** len(self.config.feature_dimensions)
                 island_coverage = (len(island_feature_map) + 1) / total_possible_cells
                 if island_coverage in [0.1, 0.25, 0.5, 0.75, 0.9]:
-                    logger.info(
+                    self.logger.info(
                         "Island %d MAP-Elites coverage reached %.1f%% (%d/%d cells)",
                         island_idx,
                         island_coverage * 100,
@@ -307,7 +308,7 @@ class ProgramDatabase:
                     existing_fitness = get_fitness_score(
                         existing_program.metrics, self.config.feature_dimensions
                     )
-                    logger.info(
+                    self.logger.info(
                         "Island %d MAP-Elites cell improved: %s (fitness: %.3f -> %.3f)",
                         island_idx,
                         coords_dict,
@@ -349,7 +350,7 @@ class ProgramDatabase:
         if self.config.db_path:
             self._save_program(program)
 
-        logger.debug(f"Added program {program.id} to island {island_idx}")
+        self.logger.debug(f"Added program {program.id} to island {island_idx}")
 
         return program.id
 
@@ -383,7 +384,7 @@ class ProgramDatabase:
             num_inspirations = 5  # Default for backward compatibility
         inspirations = self._sample_inspirations(parent, n=num_inspirations)
 
-        logger.debug(f"Sampled parent {parent.id} and {len(inspirations)} inspirations")
+        self.logger.debug(f"Sampled parent {parent.id} and {len(inspirations)} inspirations")
         return parent, inspirations
 
     def sample_from_island(
@@ -413,7 +414,7 @@ class ProgramDatabase:
 
         if not island_programs:
             # Island is empty, fall back to sampling from all programs
-            logger.debug(f"Island {island_id} is empty, sampling from all programs")
+            self.logger.debug(f"Island {island_id} is empty, sampling from all programs")
             return self.sample(num_inspirations)
 
         # Use exploration_ratio and exploitation_ratio to decide sampling strategy
@@ -449,7 +450,7 @@ class ProgramDatabase:
 
         inspirations = [self.programs[pid] for pid in inspiration_ids if pid in self.programs]
 
-        logger.debug(
+        self.logger.debug(
             f"Sampled parent {parent.id} and {len(inspirations)} inspirations from island {island_id} "
             f"(mode: {sampling_mode}, rand_val: {rand_val:.3f})"
         )
@@ -471,10 +472,10 @@ class ProgramDatabase:
         # If no specific metric and we have a tracked best program, return it
         if metric is None and self.best_program_id:
             if self.best_program_id in self.programs:
-                logger.debug(f"Using tracked best program: {self.best_program_id}")
+                self.logger.debug(f"Using tracked best program: {self.best_program_id}")
                 return self.programs[self.best_program_id]
             else:
-                logger.warning(
+                self.logger.warning(
                     f"Tracked best program {self.best_program_id} no longer exists, will recalculate"
                 )
                 self.best_program_id = None
@@ -487,7 +488,7 @@ class ProgramDatabase:
                 reverse=True,
             )
             if sorted_programs:
-                logger.debug(f"Found best program by metric '{metric}': {sorted_programs[0].id}")
+                self.logger.debug(f"Found best program by metric '{metric}': {sorted_programs[0].id}")
         else:
             # Sort by fitness (excluding feature dimensions)
             sorted_programs = sorted(
@@ -496,7 +497,7 @@ class ProgramDatabase:
                 reverse=True,
             )
             if sorted_programs:
-                logger.debug(f"Found best program by fitness score: {sorted_programs[0].id}")
+                self.logger.debug(f"Found best program by fitness score: {sorted_programs[0].id}")
 
         # Update the best program tracking if we found a better program
         if sorted_programs and (
@@ -504,7 +505,7 @@ class ProgramDatabase:
         ):
             old_id = self.best_program_id
             self.best_program_id = sorted_programs[0].id
-            logger.info(f"Updated best program tracking from {old_id} to {self.best_program_id}")
+            self.logger.info(f"Updated best program tracking from {old_id} to {self.best_program_id}")
 
             # Also log the scores to help understand the update
             if (
@@ -515,7 +516,7 @@ class ProgramDatabase:
             ):
                 old_score = self.programs[old_id].metrics["combined_score"]
                 new_score = self.programs[self.best_program_id].metrics["combined_score"]
-                logger.info(
+                self.logger.info(
                     f"Score change: {old_score:.4f} → {new_score:.4f} ({new_score-old_score:+.4f})"
                 )
 
@@ -583,7 +584,7 @@ class ProgramDatabase:
         """
         save_path = path or self.config.db_path
         if not save_path:
-            logger.warning("No database path specified, skipping save")
+            self.logger.warning("No database path specified, skipping save")
             return
 
         # Perform artifact cleanup before saving
@@ -620,7 +621,7 @@ class ProgramDatabase:
         with open(os.path.join(save_path, "metadata.json"), "w") as f:
             json.dump(metadata, f)
 
-        logger.info(f"Saved database with {len(self.programs)} programs to {save_path}")
+        self.logger.info(f"Saved database with {len(self.programs)} programs to {save_path}")
 
     def load(self, path: str) -> None:
         """
@@ -630,7 +631,7 @@ class ProgramDatabase:
             path: Path to load from
         """
         if not os.path.exists(path):
-            logger.warning(f"Database path {path} does not exist, skipping load")
+            self.logger.warning(f"Database path {path} does not exist, skipping load")
             return
 
         # Load metadata first
@@ -657,9 +658,9 @@ class ProgramDatabase:
             # Load feature_stats for MAP-Elites grid stability
             self.feature_stats = self._deserialize_feature_stats(metadata.get("feature_stats", {}))
 
-            logger.info(f"Loaded database metadata with last_iteration={self.last_iteration}")
+            self.logger.info(f"Loaded database metadata with last_iteration={self.last_iteration}")
             if self.feature_stats:
-                logger.info(f"Loaded feature_stats for {len(self.feature_stats)} dimensions")
+                self.logger.info(f"Loaded feature_stats for {len(self.feature_stats)} dimensions")
 
         # Load programs
         programs_dir = os.path.join(path, "programs")
@@ -674,7 +675,7 @@ class ProgramDatabase:
                         program = Program.from_dict(program_data)
                         self.programs[program.id] = program
                     except Exception as e:
-                        logger.warning(f"Error loading program {program_file}: {str(e)}")
+                        self.logger.warning(f"Error loading program {program_file}: {str(e)}")
 
         # Reconstruct island assignments from metadata
         self._reconstruct_islands(saved_islands)
@@ -687,7 +688,7 @@ class ProgramDatabase:
         if len(self.island_best_programs) != len(self.islands):
             self.island_best_programs = [None] * len(self.islands)
 
-        logger.info(f"Loaded database with {len(self.programs)} programs from {path}")
+        self.logger.info(f"Loaded database with {len(self.programs)} programs from {path}")
 
         # Log the reconstructed island status
         self.log_island_status()
@@ -742,34 +743,34 @@ class ProgramDatabase:
 
         # Check best program
         if self.best_program_id and self.best_program_id not in self.programs:
-            logger.warning(f"Best program {self.best_program_id} not found, will recalculate")
+            self.logger.warning(f"Best program {self.best_program_id} not found, will recalculate")
             self.best_program_id = None
 
         # Log reconstruction results
         if missing_programs:
-            logger.warning(
+            self.logger.warning(
                 f"Found {len(missing_programs)} missing programs during island reconstruction:"
             )
             for island_idx, program_id in missing_programs[:5]:  # Show first 5
-                logger.warning(f"  Island {island_idx}: {program_id}")
+                self.logger.warning(f"  Island {island_idx}: {program_id}")
             if len(missing_programs) > 5:
-                logger.warning(f"  ... and {len(missing_programs) - 5} more")
+                self.logger.warning(f"  ... and {len(missing_programs) - 5} more")
 
         if original_archive_size > len(self.archive):
-            logger.info(
+            self.logger.info(
                 f"Removed {original_archive_size - len(self.archive)} missing programs from archive"
             )
 
         if feature_keys_to_remove:
-            logger.info(
+            self.logger.info(
                 f"Removed {len(feature_keys_to_remove)} missing programs from island feature maps"
             )
 
-        logger.info(f"Reconstructed islands: restored {restored_programs} programs to islands")
+        self.logger.info(f"Reconstructed islands: restored {restored_programs} programs to islands")
 
         # If we have programs but no island assignments, distribute them
         if self.programs and sum(len(island) for island in self.islands) == 0:
-            logger.info("No island assignments found, distributing programs across islands")
+            self.logger.info("No island assignments found, distributing programs across islands")
             self._distribute_programs_to_islands()
 
     def _distribute_programs_to_islands(self) -> None:
@@ -784,7 +785,7 @@ class ProgramDatabase:
             self.islands[island_idx].add(program_id)
             self.programs[program_id].metadata["island"] = island_idx
 
-        logger.info(f"Distributed {len(program_ids)} programs across {len(self.islands)} islands")
+        self.logger.info(f"Distributed {len(program_ids)} programs across {len(self.islands)} islands")
 
     def _save_program(
         self,
@@ -879,7 +880,7 @@ class ProgramDatabase:
                     f"Either remove '{dim}' from feature_dimensions or ensure your evaluator returns it."
                 )
         # Only log coordinates at debug level for troubleshooting
-        logger.debug(
+        self.logger.debug(
             "MAP-Elites coords: %s",
             str({self.config.feature_dimensions[i]: coords[i] for i in range(len(coords))}),
         )
@@ -1013,7 +1014,7 @@ class ProgramDatabase:
                 )
 
             if content is None or content is None:
-                logger.warning("Novelty LLM returned empty response")
+                self.logger.warning("Novelty LLM returned empty response")
                 return True
 
             content = content.strip()
@@ -1023,7 +1024,7 @@ class ProgramDatabase:
             NOT_NOVEL_i = content.upper().find("NOT NOVEL")
 
             if NOVEL_i == -1 and NOT_NOVEL_i == -1:
-                logger.warning(f"Unexpected novelty LLM response: {content}")
+                self.logger.warning(f"Unexpected novelty LLM response: {content}")
                 return True  # Assume novel if we can't parse
 
             if NOVEL_i != -1 and NOT_NOVEL_i != -1:
@@ -1037,7 +1038,7 @@ class ProgramDatabase:
             return is_novel
 
         except Exception as e:
-            logger.error(f"Error in novelty LLM check: {e}")
+            self.logger.error(f"Error in novelty LLM check: {e}")
 
         return True
 
@@ -1067,7 +1068,7 @@ class ProgramDatabase:
             other = self.programs[pid]
 
             if other.embedding is None:
-                logger.log(
+                self.logger.log(
                     "Warning: Program %s has no embedding, skipping similarity check", other.id
                 )
                 continue
@@ -1139,7 +1140,7 @@ class ProgramDatabase:
         # Remove stale references from archive
         for stale_id in stale_ids:
             self.archive.discard(stale_id)
-            logger.debug(f"Removing stale program {stale_id} from archive")
+            self.logger.debug(f"Removing stale program {stale_id} from archive")
 
         # If archive is now not full after cleanup, just add the new program
         if len(self.archive) < self.config.archive_size:
@@ -1171,16 +1172,16 @@ class ProgramDatabase:
         # If we don't have a best program yet, this becomes the best
         if self.best_program_id is None:
             self.best_program_id = program.id
-            logger.debug(f"Set initial best program to {program.id}")
+            self.logger.debug(f"Set initial best program to {program.id}")
             return
 
         # Compare with current best program (if it still exists)
         if self.best_program_id not in self.programs:
-            logger.warning(
+            self.logger.warning(
                 f"Best program {self.best_program_id} no longer exists, clearing reference"
             )
             self.best_program_id = program.id
-            logger.info(f"Set new best program to {program.id}")
+            self.logger.info(f"Set new best program to {program.id}")
             return
 
         current_best = self.programs[self.best_program_id]
@@ -1195,11 +1196,11 @@ class ProgramDatabase:
                 old_score = current_best.metrics["combined_score"]
                 new_score = program.metrics["combined_score"]
                 score_diff = new_score - old_score
-                logger.info(
+                self.logger.info(
                     f"New best program {program.id} replaces {old_id} (combined_score: {old_score:.4f} → {new_score:.4f}, +{score_diff:.4f})"
                 )
             else:
-                logger.info(f"New best program {program.id} replaces {old_id}")
+                self.logger.info(f"New best program {program.id} replaces {old_id}")
 
     def _update_island_best_program(self, program: Program, island_idx: int) -> None:
         """
@@ -1211,19 +1212,19 @@ class ProgramDatabase:
         """
         # Ensure island_idx is valid
         if island_idx >= len(self.island_best_programs):
-            logger.warning(f"Invalid island index {island_idx}, skipping island best update")
+            self.logger.warning(f"Invalid island index {island_idx}, skipping island best update")
             return
 
         # If island doesn't have a best program yet, this becomes the best
         current_island_best_id = self.island_best_programs[island_idx]
         if current_island_best_id is None:
             self.island_best_programs[island_idx] = program.id
-            logger.debug(f"Set initial best program for island {island_idx} to {program.id}")
+            self.logger.debug(f"Set initial best program for island {island_idx} to {program.id}")
             return
 
         # Check if current best still exists
         if current_island_best_id not in self.programs:
-            logger.warning(
+            self.logger.warning(
                 f"Island {island_idx} best program {current_island_best_id} no longer exists, updating to {program.id}"
             )
             self.island_best_programs[island_idx] = program.id
@@ -1244,12 +1245,12 @@ class ProgramDatabase:
                 old_score = current_island_best.metrics["combined_score"]
                 new_score = program.metrics["combined_score"]
                 score_diff = new_score - old_score
-                logger.debug(
+                self.logger.debug(
                     f"Island {island_idx}: New best program {program.id} replaces {old_id} "
                     f"(combined_score: {old_score:.4f} → {new_score:.4f}, +{score_diff:.4f})"
                 )
             else:
-                logger.debug(
+                self.logger.debug(
                     f"Island {island_idx}: New best program {program.id} replaces {old_id}"
                 )
 
@@ -1301,7 +1302,7 @@ class ProgramDatabase:
                 )
                 self.programs[copy_program.id] = copy_program
                 self.islands[self.current_island].add(copy_program.id)
-                logger.debug(
+                self.logger.debug(
                     f"Initialized empty island {self.current_island} with copy of best program"
                 )
                 return copy_program
@@ -1315,7 +1316,7 @@ class ProgramDatabase:
         # Remove stale program IDs from island
         if len(valid_programs) < len(current_island_programs):
             stale_ids = current_island_programs - set(valid_programs)
-            logger.debug(
+            self.logger.debug(
                 f"Removing {len(stale_ids)} stale program IDs from island {self.current_island}"
             )
             for stale_id in stale_ids:
@@ -1323,7 +1324,7 @@ class ProgramDatabase:
 
         # If no valid programs after cleanup, reinitialize island
         if not valid_programs:
-            logger.warning(
+            self.logger.warning(
                 f"Island {self.current_island} has no valid programs after cleanup, reinitializing"
             )
             if self.best_program_id and self.best_program_id in self.programs:
@@ -1346,7 +1347,7 @@ class ProgramDatabase:
                 )
                 self.programs[copy_program.id] = copy_program
                 self.islands[self.current_island].add(copy_program.id)
-                logger.debug(
+                self.logger.debug(
                     f"Reinitialized empty island {self.current_island} with copy of best program"
                 )
                 return copy_program
@@ -1371,13 +1372,13 @@ class ProgramDatabase:
         # Remove stale program IDs from archive
         if len(valid_archive) < len(self.archive):
             stale_ids = self.archive - set(valid_archive)
-            logger.debug(f"Removing {len(stale_ids)} stale program IDs from archive")
+            self.logger.debug(f"Removing {len(stale_ids)} stale program IDs from archive")
             for stale_id in stale_ids:
                 self.archive.discard(stale_id)
 
         # If no valid archive programs, fallback to exploration
         if not valid_archive:
-            logger.warning(
+            self.logger.warning(
                 "Archive has no valid programs after cleanup, falling back to exploration"
             )
             return self._sample_exploration_parent()
@@ -1423,7 +1424,7 @@ class ProgramDatabase:
 
         if not island_programs:
             # Island is empty, fall back to any available program
-            logger.debug(f"Island {island_id} is empty, sampling from all programs")
+            self.logger.debug(f"Island {island_id} is empty, sampling from all programs")
             return self._sample_random_parent()
 
         # Select parent from island programs
@@ -1460,7 +1461,7 @@ class ProgramDatabase:
         parent = self.programs.get(parent_id)
         if not parent:
             # Should not happen, but handle gracefully
-            logger.error(f"Parent program {parent_id} not found in database")
+            self.logger.error(f"Parent program {parent_id} not found in database")
             return self._sample_random_parent()
 
         return parent
@@ -1480,14 +1481,14 @@ class ProgramDatabase:
 
         if not island_programs:
             # Island is empty, fall back to any available program
-            logger.debug(f"Island {island_id} is empty, sampling from all programs")
+            self.logger.debug(f"Island {island_id} is empty, sampling from all programs")
             return self._sample_random_parent()
 
         # Clean up stale references
         valid_programs = [pid for pid in island_programs if pid in self.programs]
 
         if not valid_programs:
-            logger.warning(
+            self.logger.warning(
                 f"Island {island_id} has no valid programs, falling back to random sampling"
             )
             return self._sample_random_parent()
@@ -1508,14 +1509,14 @@ class ProgramDatabase:
         """
         if not self.archive:
             # Fallback to weighted sampling from island
-            logger.debug(f"Archive is empty, falling back to weighted island sampling")
+            self.logger.debug(f"Archive is empty, falling back to weighted island sampling")
             return self._sample_from_island_weighted(island_id)
 
         # Clean up stale references in archive
         valid_archive = [pid for pid in self.archive if pid in self.programs]
 
         if not valid_archive:
-            logger.warning(
+            self.logger.warning(
                 "Archive has no valid programs, falling back to weighted island sampling"
             )
             return self._sample_from_island_weighted(island_id)
@@ -1559,7 +1560,7 @@ class ProgramDatabase:
         island_programs = [self.programs[pid] for pid in island_program_ids if pid in self.programs]
 
         if not island_programs:
-            logger.warning(f"Island {parent_island} has no programs for inspiration sampling")
+            self.logger.warning(f"Island {parent_island} has no programs for inspiration sampling")
             return []
 
         # Include the island's best program if available and different from parent
@@ -1571,12 +1572,12 @@ class ProgramDatabase:
         ):
             island_best = self.programs[island_best_id]
             inspirations.append(island_best)
-            logger.debug(
+            self.logger.debug(
                 f"Including island {parent_island} best program {island_best_id} in inspirations"
             )
         elif island_best_id is not None and island_best_id not in self.programs:
             # Clean up stale island best reference
-            logger.warning(
+            self.logger.warning(
                 f"Island {parent_island} best program {island_best_id} no longer exists, clearing reference"
             )
             self.island_best_programs[parent_island] = None
@@ -1652,7 +1653,7 @@ class ProgramDatabase:
             inspirations.extend(nearby_programs)
 
         # Log island isolation info
-        logger.debug(
+        self.logger.debug(
             f"Sampled {len(inspirations)} inspirations from island {parent_island} "
             f"(island has {len(island_programs)} programs total)"
         )
@@ -1672,7 +1673,7 @@ class ProgramDatabase:
         # Calculate how many programs to remove
         num_to_remove = len(self.programs) - self.config.population_size
 
-        logger.info(
+        self.logger.info(
             f"Population size ({len(self.programs)}) exceeds limit ({self.config.population_size}), removing {num_to_remove} programs"
         )
 
@@ -1731,9 +1732,9 @@ class ProgramDatabase:
             # Remove from archive
             self.archive.discard(program_id)
 
-            logger.debug(f"Removed program {program_id} due to population limit")
+            self.logger.debug(f"Removed program {program_id} due to population limit")
 
-        logger.info(f"Population size after cleanup: {len(self.programs)}")
+        self.logger.info(f"Population size after cleanup: {len(self.programs)}")
 
         # Clean up any stale island best program references after removal
         self._cleanup_stale_island_bests()
@@ -1742,19 +1743,19 @@ class ProgramDatabase:
     def set_current_island(self, island_idx: int) -> None:
         """Set which island is currently being evolved"""
         self.current_island = island_idx % len(self.islands)
-        logger.debug(f"Switched to evolving island {self.current_island}")
+        self.logger.debug(f"Switched to evolving island {self.current_island}")
 
     def next_island(self) -> int:
         """Move to the next island in round-robin fashion"""
         self.current_island = (self.current_island + 1) % len(self.islands)
-        logger.debug(f"Advanced to island {self.current_island}")
+        self.logger.debug(f"Advanced to island {self.current_island}")
         return self.current_island
 
     def increment_island_generation(self, island_idx: Optional[int] = None) -> None:
         """Increment generation counter for an island"""
         idx = island_idx if island_idx is not None else self.current_island
         self.island_generations[idx] += 1
-        logger.debug(f"Island {idx} generation incremented to {self.island_generations[idx]}")
+        self.logger.debug(f"Island {idx} generation incremented to {self.island_generations[idx]}")
 
     def should_migrate(self) -> bool:
         """Check if migration should occur based on generation counters"""
@@ -1770,7 +1771,7 @@ class ProgramDatabase:
         if len(self.islands) < 2:
             return
 
-        logger.info("Performing migration between islands")
+        self.logger.info("Performing migration between islands")
 
         for i, island in enumerate(self.islands):
             if len(island) == 0:
@@ -1826,7 +1827,7 @@ class ProgramDatabase:
                     has_duplicate_code = any(p.code == migrant.code for p in target_island_programs)
 
                     if has_duplicate_code:
-                        logger.debug(
+                        self.logger.debug(
                             f"Skipping migration of program {migrant.id[:8]} to island {target_island} "
                             f"(duplicate code already exists)"
                         )
@@ -1849,7 +1850,7 @@ class ProgramDatabase:
                     self.add(migrant_copy, target_island=target_island)
 
                     # Log migration
-                    logger.info(
+                    self.logger.info(
                         "Program %s migrated to island %d",
                         migrant_copy.id[:8],
                         target_island,
@@ -1857,7 +1858,7 @@ class ProgramDatabase:
 
         # Update last migration generation
         self.last_migration_generation = max(self.island_generations)
-        logger.info(f"Migration completed at generation {self.last_migration_generation}")
+        self.logger.info(f"Migration completed at generation {self.last_migration_generation}")
 
         # Validate migration results
         self._validate_migration_results()
@@ -1877,20 +1878,20 @@ class ProgramDatabase:
             for program_id in island:
                 # Check for duplicate assignments
                 if program_id in seen_program_ids:
-                    logger.error(f"Program {program_id} assigned to multiple islands")
+                    self.logger.error(f"Program {program_id} assigned to multiple islands")
                     continue
                 seen_program_ids.add(program_id)
 
                 # Check program exists
                 if program_id not in self.programs:
-                    logger.warning(f"Island {i} contains nonexistent program {program_id}")
+                    self.logger.warning(f"Island {i} contains nonexistent program {program_id}")
                     continue
 
                 # Check metadata consistency
                 program = self.programs[program_id]
                 stored_island = program.metadata.get("island")
                 if stored_island != i:
-                    logger.warning(
+                    self.logger.warning(
                         f"Island mismatch for program {program_id}: "
                         f"in island {i} but metadata says {stored_island}"
                     )
@@ -1899,9 +1900,9 @@ class ProgramDatabase:
         for i, best_id in enumerate(self.island_best_programs):
             if best_id is not None:
                 if best_id not in self.programs:
-                    logger.warning(f"Island {i} best program {best_id} does not exist")
+                    self.logger.warning(f"Island {i} best program {best_id} does not exist")
                 elif best_id not in self.islands[i]:
-                    logger.warning(f"Island {i} best program {best_id} not in island")
+                    self.logger.warning(f"Island {i} best program {best_id} not in island")
 
     def _cleanup_stale_island_bests(self) -> None:
         """
@@ -1918,13 +1919,13 @@ class ProgramDatabase:
 
                 # Check if program still exists
                 if best_id not in self.programs:
-                    logger.debug(
+                    self.logger.debug(
                         f"Clearing stale island {i} best program {best_id} (program deleted)"
                     )
                     should_clear = True
                 # Check if program is still in the island
                 elif best_id not in self.islands[i]:
-                    logger.debug(
+                    self.logger.debug(
                         f"Clearing stale island {i} best program {best_id} (not in island)"
                     )
                     should_clear = True
@@ -1934,7 +1935,7 @@ class ProgramDatabase:
                     cleaned_count += 1
 
         if cleaned_count > 0:
-            logger.info(f"Cleaned up {cleaned_count} stale island best program references")
+            self.logger.info(f"Cleaned up {cleaned_count} stale island best program references")
 
             # Recalculate best programs for islands that were cleared
             for i, best_id in enumerate(self.island_best_programs):
@@ -1952,7 +1953,7 @@ class ProgramDatabase:
                             ),
                         )
                         self.island_best_programs[i] = best_program.id
-                        logger.debug(f"Recalculated island {i} best program: {best_program.id}")
+                        self.logger.debug(f"Recalculated island {i} best program: {best_program.id}")
 
     def get_island_stats(self) -> List[dict]:
         """Get statistics for each island"""
@@ -2128,7 +2129,7 @@ class ProgramDatabase:
 
             self.diversity_reference_set = [p.code for p in selected]
 
-        logger.debug(
+        self.logger.debug(
             f"Updated diversity reference set with {len(self.diversity_reference_set)} programs"
         )
 
@@ -2147,7 +2148,7 @@ class ProgramDatabase:
         """Invalidate the diversity cache when programs change significantly"""
         self.diversity_cache.clear()
         self.diversity_reference_set = []
-        logger.debug("Diversity cache invalidated")
+        self.logger.debug("Diversity cache invalidated")
 
     def _update_feature_stats(self, feature_name: str, value: float) -> None:
         """
@@ -2285,7 +2286,7 @@ class ProgramDatabase:
                 }
                 deserialized[feature_name] = deserialized_stats
             else:
-                logger.warning(
+                self.logger.warning(
                     f"Skipping malformed feature_stats entry for '{feature_name}': {stats}"
                 )
 
@@ -2294,7 +2295,7 @@ class ProgramDatabase:
     def log_island_status(self) -> None:
         """Log current status of all islands"""
         stats = self.get_island_stats()
-        logger.info("Island Status:")
+        self.logger.info("Island Status:")
         for stat in stats:
             current_marker = " *" if stat["is_current"] else "  "
             island_idx = stat["island"]
@@ -2304,7 +2305,7 @@ class ProgramDatabase:
                 else None
             )
             best_indicator = f" (best: {island_best_id})" if island_best_id else ""
-            logger.info(
+            self.logger.info(
                 f"{current_marker} Island {stat['island']}: {stat['population_size']} programs, "
                 f"best={stat['best_score']:.4f}, avg={stat['average_score']:.4f}, "
                 f"diversity={stat['diversity']:.2f}, gen={stat['generation']}{best_indicator}"
@@ -2325,13 +2326,13 @@ class ProgramDatabase:
 
         program = self.get(program_id)
         if not program:
-            logger.warning(f"Cannot store artifacts: program {program_id} not found")
+            self.logger.warning(f"Cannot store artifacts: program {program_id} not found")
             return
 
         # Check if artifacts are enabled
         artifacts_enabled = os.environ.get("ENABLE_ARTIFACTS", "true").lower() == "true"
         if not artifacts_enabled:
-            logger.debug("Artifacts disabled, skipping storage")
+            self.logger.debug("Artifacts disabled, skipping storage")
             return
 
         # Split artifacts by size
@@ -2349,7 +2350,7 @@ class ProgramDatabase:
         # Store small artifacts as JSON
         if small_artifacts:
             program.artifacts_json = json.dumps(small_artifacts, default=self._artifact_serializer)
-            logger.debug(f"Stored {len(small_artifacts)} small artifacts for program {program_id}")
+            self.logger.debug(f"Stored {len(small_artifacts)} small artifacts for program {program_id}")
 
         # Store large artifacts to disk
         if large_artifacts:
@@ -2357,7 +2358,7 @@ class ProgramDatabase:
             program.artifact_dir = artifact_dir
             for key, value in large_artifacts.items():
                 self._write_artifact_file(artifact_dir, key, value)
-            logger.debug(f"Stored {len(large_artifacts)} large artifacts for program {program_id}")
+            self.logger.debug(f"Stored {len(large_artifacts)} large artifacts for program {program_id}")
 
     def get_artifacts(self, program_id: str) -> Dict[str, Union[str, bytes]]:
         """
@@ -2381,7 +2382,7 @@ class ProgramDatabase:
                 small_artifacts = json.loads(program.artifacts_json)
                 artifacts.update(small_artifacts)
             except json.JSONDecodeError as e:
-                logger.warning(f"Failed to decode artifacts JSON for program {program_id}: {e}")
+                self.logger.warning(f"Failed to decode artifacts JSON for program {program_id}: {e}")
 
         # Load large artifacts from disk
         if program.artifact_dir and os.path.exists(program.artifact_dir):
@@ -2445,7 +2446,7 @@ class ProgramDatabase:
         retention_seconds = self.config.artifact_retention_days * 24 * 60 * 60
         deleted_count = 0
 
-        logger.debug(f"Starting artifact cleanup in {artifacts_base_path}...")
+        self.logger.debug(f"Starting artifact cleanup in {artifacts_base_path}...")
 
         for dirname in os.listdir(artifacts_base_path):
             dirpath = os.path.join(artifacts_base_path, dirname)
@@ -2455,15 +2456,15 @@ class ProgramDatabase:
                     if (now - dir_mod_time) > retention_seconds:
                         shutil.rmtree(dirpath)
                         deleted_count += 1
-                        logger.debug(f"Removed old artifact directory: {dirpath}")
+                        self.logger.debug(f"Removed old artifact directory: {dirpath}")
                 except FileNotFoundError:
                     # Can happen in race conditions; ignore.
                     continue
                 except Exception as e:
-                    logger.error(f"Error removing artifact directory {dirpath}: {e}")
+                    self.logger.error(f"Error removing artifact directory {dirpath}: {e}")
 
         if deleted_count > 0:
-            logger.info(f"Cleaned up {deleted_count} old artifact directories.")
+            self.logger.info(f"Cleaned up {deleted_count} old artifact directories.")
 
     def _write_artifact_file(self, artifact_dir: str, key: str, value: Union[str, bytes]) -> None:
         """Write an artifact to a file"""
@@ -2486,7 +2487,7 @@ class ProgramDatabase:
                 with open(file_path, "w", encoding="utf-8") as f:
                     f.write(str(value))
         except Exception as e:
-            logger.warning(f"Failed to write artifact {key} to {file_path}: {e}")
+            self.logger.warning(f"Failed to write artifact {key} to {file_path}: {e}")
 
     def _load_artifact_dir(self, artifact_dir: str) -> Dict[str, Union[str, bytes]]:
         """Load artifacts from a directory"""
@@ -2507,9 +2508,9 @@ class ProgramDatabase:
                             content = f.read()
                         artifacts[filename] = content
                     except Exception as e:
-                        logger.warning(f"Failed to read artifact file {file_path}: {e}")
+                        self.logger.warning(f"Failed to read artifact file {file_path}: {e}")
         except Exception as e:
-            logger.warning(f"Failed to list artifact directory {artifact_dir}: {e}")
+            self.logger.warning(f"Failed to list artifact directory {artifact_dir}: {e}")
 
         return artifacts
 

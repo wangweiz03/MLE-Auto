@@ -109,8 +109,8 @@ class OpenEvolve:
                 if not hasattr(model_cfg, "random_seed") or model_cfg.random_seed is None:
                     model_cfg.random_seed = llm_seed
 
-            logger.info(f"Set random seed to {self.config.random_seed} for reproducibility")
-            logger.debug(f"Generated LLM seed: {llm_seed}")
+            self.logger.info(f"Set random seed to {self.config.random_seed} for reproducibility")
+            self.logger.debug(f"Generated LLM seed: {llm_seed}")
 
         # Load initial program
         self.initial_program_path = initial_program_path
@@ -133,11 +133,11 @@ class OpenEvolve:
             self.config.file_suffix = self.file_extension
 
         # Initialize components
-        self.llm_ensemble = LLMEnsemble(self.config.llm.models)
-        self.llm_evaluator_ensemble = LLMEnsemble(self.config.llm.evaluator_models)
+        self.llm_ensemble = LLMEnsemble(self.config.llm.models, self.logger)
+        self.llm_evaluator_ensemble = LLMEnsemble(self.config.llm.evaluator_models, self.logger)
 
-        self.prompt_sampler = PromptSampler(self.config.prompt)
-        self.evaluator_prompt_sampler = PromptSampler(self.config.prompt)
+        self.prompt_sampler = PromptSampler(self.config.prompt, self.logger)
+        self.evaluator_prompt_sampler = PromptSampler(self.config.prompt, self.logger)
         self.evaluator_prompt_sampler.set_templates("evaluator_system_message")
 
         # Pass random seed to database if specified
@@ -145,7 +145,7 @@ class OpenEvolve:
             self.config.database.random_seed = self.config.random_seed
 
         self.config.database.novelty_llm = self.llm_ensemble
-        self.database = ProgramDatabase(self.config.database)
+        self.database = ProgramDatabase(self.config.database, self.logger)
 
         self.evaluator = Evaluator(
             self.config.evaluator,
@@ -154,10 +154,11 @@ class OpenEvolve:
             self.evaluator_prompt_sampler,
             database=self.database,
             suffix=Path(self.initial_program_path).suffix,
+            logger=self.logger
         )
         self.evaluation_file = evaluation_file
 
-        logger.info(f"Initialized OpenEvolve with {initial_program_path}")
+        self.logger.info(f"Initialized OpenEvolve with {initial_program_path}")
 
         # Initialize evolution tracer
         if self.config.evolution_trace.enabled:
@@ -176,8 +177,9 @@ class OpenEvolve:
                 enabled=True,
                 buffer_size=self.config.evolution_trace.buffer_size,
                 compress=self.config.evolution_trace.compress,
+                logger=self.logger
             )
-            logger.info(f"Evolution tracing enabled: {trace_output_path}")
+            self.logger.info(f"Evolution tracing enabled: {trace_output_path}")
         else:
             self.evolution_tracer = None
 
@@ -185,28 +187,36 @@ class OpenEvolve:
         self.parallel_controller = None
 
     def _setup_logging(self) -> None:
-        """Set up logging"""
+        """隔离化的日志设置"""
         log_dir = self.config.log_dir or os.path.join(self.output_dir, "logs")
         os.makedirs(log_dir, exist_ok=True)
 
-        # Set up root logger
-        root_logger = logging.getLogger()
-        root_logger.setLevel(getattr(logging, self.config.log_level))
+        # 1. 关键改动：使用唯一的名称隔离 Logger (例如使用 output_dir 的哈希或任务 ID)
+        # 不要使用 logging.getLogger()，那会获取根日志
+        self.logger = logging.getLogger(self.output_dir) 
+        
+        # 2. 关键改动：停止向 root logger 传递日志
+        # 这能防止任务 A 的日志被 root logger 的 Handler 捕捉到从而打印到任务 B 的控制台
+        self.logger.propagate = False 
+        
+        self.logger.setLevel(getattr(logging, self.config.log_level))
 
-        # Add file handler
+        # 清理该私有 logger 可能存在的旧 Handler (防止 reload 时堆叠)
+        if self.logger.hasHandlers():
+            self.logger.handlers.clear()
+
+        # 3. 绑定私有文件处理器
         log_file = os.path.join(log_dir, f"openevolve_{time.strftime('%Y%m%d_%H%M%S')}.log")
-        file_handler = logging.FileHandler(log_file)
-        file_handler.setFormatter(
-            logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
-        )
-        root_logger.addHandler(file_handler)
+        fh = logging.FileHandler(log_file, encoding='utf-8')
+        fh.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+        self.logger.addHandler(fh)
 
-        # Add console handler
-        console_handler = logging.StreamHandler()
-        console_handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(message)s"))
-        root_logger.addHandler(console_handler)
-
-        logger.info(f"Logging to {log_file}")
+        # 4. 绑定私有控制台处理器 (可选)
+        ch = logging.StreamHandler()
+        # 在前缀加上任务标识，方便你在混乱的控制台中分辨
+        task_id = os.path.basename(os.path.dirname(os.path.dirname(self.output_dir)))
+        ch.setFormatter(logging.Formatter(f"[{task_id}] %(message)s"))
+        self.logger.addHandler(ch)
 
     def _load_initial_program(self) -> str:
         """Load the initial program from file"""
@@ -237,7 +247,7 @@ class OpenEvolve:
         if checkpoint_path and os.path.exists(checkpoint_path):
             self._load_checkpoint(checkpoint_path)
             start_iteration = self.database.last_iteration + 1
-            logger.info(f"Resuming from checkpoint at iteration {start_iteration}")
+            self.logger.info(f"Resuming from checkpoint at iteration {start_iteration}")
         else:
             start_iteration = self.database.last_iteration
 
@@ -251,7 +261,7 @@ class OpenEvolve:
         )
 
         if should_add_initial:
-            logger.info("Adding initial program to database")
+            self.logger.info("Adding initial program to database")
             initial_program_id = str(uuid.uuid4())
 
             # Evaluate the initial program
@@ -279,14 +289,14 @@ class OpenEvolve:
                 ]
                 if numeric_metrics:
                     avg_score = sum(numeric_metrics) / len(numeric_metrics)
-                    logger.warning(
+                    self.logger.warning(
                         f"⚠️  No 'combined_score' metric found in evaluation results. "
                         f"Using average of all numeric metrics ({avg_score:.4f}) for evolution guidance. "
                         f"For better evolution results, please modify your evaluator to return a 'combined_score' "
                         f"metric that properly weights different aspects of program performance."
                     )
         else:
-            logger.info(
+            self.logger.info(
                 f"Skipping initial program addition (resuming from iteration {start_iteration} "
                 f"with {len(self.database.programs)} existing programs)"
             )
@@ -299,16 +309,17 @@ class OpenEvolve:
                 self.database,
                 self.evolution_tracer,
                 file_suffix=self.config.file_suffix,
+                logger=self.logger,
             )
 
             # Set up signal handlers for graceful shutdown
             def signal_handler(signum, frame):
-                logger.info(f"Received signal {signum}, initiating graceful shutdown...")
+                self.logger.info(f"Received signal {signum}, initiating graceful shutdown...")
                 self.parallel_controller.request_shutdown()
 
                 # Set up a secondary handler for immediate exit if user presses Ctrl+C again
                 def force_exit_handler(signum, frame):
-                    logger.info("Force exit requested - terminating immediately")
+                    self.logger.info("Force exit requested - terminating immediately")
                     import sys
 
                     sys.exit(0)
@@ -345,17 +356,17 @@ class OpenEvolve:
             # Close evolution tracer
             if self.evolution_tracer:
                 self.evolution_tracer.close()
-                logger.info("Evolution tracer closed")
+                self.logger.info("Evolution tracer closed")
 
         # Get the best program
         best_program = None
         if self.database.best_program_id:
             best_program = self.database.get(self.database.best_program_id)
-            logger.info(f"Using tracked best program: {self.database.best_program_id}")
+            self.logger.info(f"Using tracked best program: {self.database.best_program_id}")
 
         if best_program is None:
             best_program = self.database.get_best_program()
-            logger.info("Using calculated best program (tracked program not found)")
+            self.logger.info("Using calculated best program (tracked program not found)")
 
         if best_program:
             if (
@@ -363,19 +374,19 @@ class OpenEvolve:
                 and self.parallel_controller
                 and self.parallel_controller.early_stopping_triggered
             ):
-                logger.info(
+                self.logger.info(
                     f"🛑 Evolution complete via early stopping. Best program has metrics: "
                     f"{format_metrics_safe(best_program.metrics)}"
                 )
             else:
-                logger.info(
+                self.logger.info(
                     f"Evolution complete. Best program has metrics: "
                     f"{format_metrics_safe(best_program.metrics)}"
                 )
             self._save_best_program(best_program)
             return best_program
         else:
-            logger.warning("No valid programs found during evolution")
+            self.logger.warning("No valid programs found during evolution")
             return None
 
     def _log_iteration(
@@ -397,7 +408,7 @@ class OpenEvolve:
         # Calculate improvement using safe formatting
         improvement_str = format_improvement_safe(parent.metrics, child.metrics)
 
-        logger.info(
+        self.logger.info(
             f"Iteration {iteration+1}: Child {child.id} from parent {parent.id} "
             f"in {elapsed_time:.2f}s. Metrics: "
             f"{format_metrics_safe(child.metrics)} "
@@ -454,27 +465,27 @@ class OpenEvolve:
                     indent=2,
                 )
 
-            logger.info(
+            self.logger.info(
                 f"Saved best program at checkpoint {iteration} with metrics: "
                 f"{format_metrics_safe(best_program.metrics)}"
             )
 
-        logger.info(f"Saved checkpoint at iteration {iteration} to {checkpoint_path}")
+        self.logger.info(f"Saved checkpoint at iteration {iteration} to {checkpoint_path}")
 
     def _load_checkpoint(self, checkpoint_path: str) -> None:
         """Load state from a checkpoint directory"""
         if not os.path.exists(checkpoint_path):
             raise FileNotFoundError(f"Checkpoint directory {checkpoint_path} not found")
 
-        logger.info(f"Loading checkpoint from {checkpoint_path}")
+        self.logger.info(f"Loading checkpoint from {checkpoint_path}")
         self.database.load(checkpoint_path)
-        logger.info(f"Checkpoint loaded successfully (iteration {self.database.last_iteration})")
+        self.logger.info(f"Checkpoint loaded successfully (iteration {self.database.last_iteration})")
 
     async def _run_evolution_with_checkpoints(
         self, start_iteration: int, max_iterations: int, target_score: Optional[float]
     ) -> None:
         """Run evolution with checkpoint saving support"""
-        logger.info(f"Using island-based evolution with {self.config.database.num_islands} islands")
+        self.logger.info(f"Using island-based evolution with {self.config.database.num_islands} islands")
         self.database.log_island_status()
 
         # Run the evolution process with checkpoint callback
@@ -484,10 +495,10 @@ class OpenEvolve:
 
         # Check if shutdown or early stopping was triggered
         if self.parallel_controller.shutdown_event.is_set():
-            logger.info("Evolution stopped due to shutdown request")
+            self.logger.info("Evolution stopped due to shutdown request")
             return
         elif self.parallel_controller.early_stopping_triggered:
-            logger.info("Evolution stopped due to early stopping - saving final checkpoint")
+            self.logger.info("Evolution stopped due to early stopping - saving final checkpoint")
             # Continue to save final checkpoint for early stopping
 
         # Save final checkpoint if needed
@@ -513,7 +524,7 @@ class OpenEvolve:
                 program = self.database.get_best_program()
 
         if not program:
-            logger.warning("No best program found to save")
+            self.logger.warning("No best program found to save")
             return
 
         best_dir = os.path.join(self.output_dir, "best")
@@ -546,4 +557,4 @@ class OpenEvolve:
                 indent=2,
             )
 
-        logger.info(f"Saved best program to {code_path} with program info to {info_path}")
+        self.logger.info(f"Saved best program to {code_path} with program info to {info_path}")

@@ -21,9 +21,10 @@ logger = logging.getLogger(__name__)
 class PromptSampler:
     """Generates prompts for code evolution"""
 
-    def __init__(self, config: PromptConfig):
+    def __init__(self, config: PromptConfig, logger):
         self.config = config
         self.template_manager = TemplateManager(custom_template_dir=config.template_dir)
+        self.logger = logger
 
         # Store custom template mappings
         self.system_template_override = None
@@ -31,8 +32,8 @@ class PromptSampler:
 
         # Only log once to reduce duplication
         if not hasattr(logger, "_prompt_sampler_logged"):
-            logger.info("Initialized prompt sampler")
-            logger._prompt_sampler_logged = True
+            self.logger.info("Initialized prompt sampler")
+            self.logger._prompt_sampler_logged = True
 
     def set_templates(
         self, system_template: Optional[str] = None, user_template: Optional[str] = None
@@ -46,7 +47,7 @@ class PromptSampler:
         """
         self.system_template_override = system_template
         self.user_template_override = user_template
-        logger.info(f"Set custom templates: system={system_template}, user={user_template}")
+        self.logger.info(f"Set custom templates: system={system_template}, user={user_template}")
 
     def build_prompt(
         self,

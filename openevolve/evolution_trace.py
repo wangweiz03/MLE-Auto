@@ -70,6 +70,7 @@ class EvolutionTracer:
         enabled: bool = True,
         buffer_size: int = 10,
         compress: bool = False,
+        logger = None
     ):
         """
         Initialize the evolution tracer
@@ -89,6 +90,7 @@ class EvolutionTracer:
         self.include_prompts = include_prompts
         self.compress = compress
         self.buffer_size = buffer_size
+        self.logger = logger
 
         # Track statistics
         self.stats = {
@@ -100,7 +102,7 @@ class EvolutionTracer:
         }
 
         if not self.enabled:
-            logger.info("Evolution tracing is disabled")
+            self.logger.info("Evolution tracing is disabled")
             return
 
         # Set up output path
@@ -123,7 +125,7 @@ class EvolutionTracer:
         if format == "json":
             self.json_traces = []
 
-        logger.info(f"Evolution tracer initialized: {self.output_path}")
+        self.logger.info(f"Evolution tracer initialized: {self.output_path}")
 
     def log_trace(
         self,
@@ -195,7 +197,7 @@ class EvolutionTracer:
                 self.flush()
 
         except Exception as e:
-            logger.error(f"Error logging evolution trace: {e}")
+            self.logger.error(f"Error logging evolution trace: {e}")
 
     def _update_stats(self, trace: EvolutionTrace):
         """Update running statistics"""
@@ -245,7 +247,7 @@ class EvolutionTracer:
                 self.buffer.clear()
 
         except Exception as e:
-            logger.error(f"Error flushing traces to file: {e}")
+            self.logger.error(f"Error flushing traces to file: {e}")
 
     def get_statistics(self) -> Dict[str, Any]:
         """Get current tracing statistics"""
@@ -288,13 +290,13 @@ class EvolutionTracer:
 
         # Log final statistics
         stats = self.get_statistics()
-        logger.info(f"Evolution tracing complete. Total traces: {stats['total_traces']}")
-        logger.info(f"Improvement rate: {stats['improvement_rate']:.2%}")
+        self.logger.info(f"Evolution tracing complete. Total traces: {stats['total_traces']}")
+        self.logger.info(f"Improvement rate: {stats['improvement_rate']:.2%}")
 
         if stats["best_improvement"]:
-            logger.info(f"Best improvements: {stats['best_improvement']}")
+            self.logger.info(f"Best improvements: {stats['best_improvement']}")
         if stats["worst_decline"]:
-            logger.info(f"Worst declines: {stats['worst_decline']}")
+            self.logger.info(f"Worst declines: {stats['worst_decline']}")
 
     def __enter__(self):
         """Context manager entry"""
