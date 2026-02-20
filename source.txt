@@ -1,5 +1,3 @@
-# tweet-sentiment-extraction
+nomad2018-predict-transparent-conductors
 titanic
-us-patent-phrase-to-phrase-matching
-# tgs-salt-identification-challenge
-# billion-word-imputation
+playground-series-s4e6

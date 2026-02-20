@@ -1,4 +1,15 @@
-# AutoTask-1.0
+# AutoTask
+
+## 日志
+
+v1.0.1(2026/02/13): 
+- 基于 GLM-5 新测试 10+ 竞赛项目，成功率保持在高位，处理了所有 3 则失败情况
+  - 识别并修复了 uv 环境中 pillow 包缺失问题
+  - 识别 tool calling 死循环问题，引入单轮内 tool calling 上限 `self.max_tool_call` 修复
+  - 识别代码段(`<code>...</code>`)提取错误情况，改进为更鲁棒的代码提取逻辑
+- 优化了工具代码，信息获取更丰富
+
+v1.0.0(2026/02/12):
 
 ## 综述
 
@@ -26,34 +37,60 @@ LLM API error: Input data may contain inappropriate content
 
 ## 优势
 
-耗时：4 小时构建 23 个任务，约 10 分钟完成 1 个任务；
-成本低廉。
+信息收集全面可靠
+
+框架具有一定鲁棒性，测试成功率高
+
+4 小时构建 23 个任务，约 10 分钟完成 1 个任务，耗时短
+
+成本低廉
 
 ## 使用
 
 ### Quick Start
 
+装载环境:
 ```
 uv sync
 ```
-填充`.env`信息；
-填充`source.txt`任务单；
+填充`.env`信息:
+```
+OPENAI_API_KEY="sk-..."
+OPENAI_API_BASE=".../v1"
+MODEL="glm-5"
+KAGGLE_CONFIG_DIR="path/to/config"
+```
+填充`source.txt`任务表单（注意，需要在 Kaggle 页面**手动**确认参加竞赛）:
+```
+tweet-sentiment-extraction
+us-patent-phrase-to-phrase-matching
+...
+```
+运行:
 ```
 uv run main.py
 ```
 
 ### 底层
 
-`utils/chat.py`: 模型体；
-`utils/nodes.py`: 核心流程；
-`utils/prompts.py`: 提示词；
-`design.py`: LangGraph 图结构设计；
-`tools/tools.py`: 可调用工具；
-`tools/summary`: 后处理例程。
+`utils/chat.py`: 模型体
+
+`utils/nodes.py`: 核心流程
+
+`utils/prompts.py`: 提示词
+
+`design.py`: LangGraph 图结构设计
+
+`tools/tools.py`: 可调用工具
+
+`tools/summary`: 后处理例程
 
 ## 展望
 
-并发化；
-目前实现了粗略的单任务内工作记忆，考虑加入跨任务高级记忆；
-对任务轨迹的定义与存储随之应当完善；
-在更复杂的原始任务上进行测试。
+并发化
+
+目前实现了粗略的单任务内工作记忆，考虑加入跨任务高级记忆
+
+对任务轨迹的定义与存储随之应当完善
+
+在更复杂的原始任务上进行测试

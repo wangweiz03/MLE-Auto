@@ -37,7 +37,7 @@ evaluator:
   memory_limit_mb: null
   cpu_limit: null
   cascade_evaluation: false
-  parallel_evaluations: 1   # 除非你有多个 GPU，否则必须设为 1，防止显存溢出 (OOM)
+  parallel_evaluations: 1   # max_workers
   distributed: false
   use_llm_feedback: false
   llm_feedback_weight: 0.1

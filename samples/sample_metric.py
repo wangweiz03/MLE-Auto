@@ -18,7 +18,7 @@ class KobeBryantShotSelectionMetrics:
         
         # Calculate log loss without sorting or shot_id
         score = log_loss(y_true[self.value], y_pred[self.value])
-        return score * (2*self.higher_is_better-1)
+        return score
 
     def validate_submission(self, submission: Any, ground_truth: Any) -> str:
         if not isinstance(submission, pd.DataFrame):

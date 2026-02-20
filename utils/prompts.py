@@ -120,8 +120,6 @@ You are a senior Python machine learning engineer. Write a complete, runnable `m
 - Must work with sample_submission.csv and test_answer.csv.
 - Follow the format strictly. The main body of the code MUST BE a class whose name ends with 'Metrics'.
 - Deal with numerical values carefully to avoid nan/inf/etc.
-- For the 'evaluate' function:
-    - Score Polarity Normalization: For the return, applies a *(2*higher_is_better-1) transform to unify all metrics into a 'maximization' objective, ensuring the evolution always drives toward higher values
 
 ## STRICT OUTPUT FORMAT:
 - Your response MUST be composed of 2 parts: 
