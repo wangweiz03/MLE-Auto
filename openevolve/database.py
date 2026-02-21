@@ -107,7 +107,11 @@ class ProgramDatabase:
 
     def __init__(self, config: DatabaseConfig, logger):
         self.config = config
-        self.logger = logger
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}") # 按照名字获取到 OpenEvolve 中传来的根 logger
+        else:
+            self.logger = logging.getLogger(__name__)
 
         # In-memory program storage
         self.programs: Dict[str, Program] = {}

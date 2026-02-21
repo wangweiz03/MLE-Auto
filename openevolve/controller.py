@@ -191,9 +191,11 @@ class OpenEvolve:
         log_dir = self.config.log_dir or os.path.join(self.output_dir, "logs")
         os.makedirs(log_dir, exist_ok=True)
 
+        task_id = os.path.basename(os.path.dirname(os.path.dirname(self.output_dir)))
+        
         # 1. 关键改动：使用唯一的名称隔离 Logger (例如使用 output_dir 的哈希或任务 ID)
         # 不要使用 logging.getLogger()，那会获取根日志
-        self.logger = logging.getLogger(self.output_dir) 
+        self.logger = logging.getLogger(task_id) 
         
         # 2. 关键改动：停止向 root logger 传递日志
         # 这能防止任务 A 的日志被 root logger 的 Handler 捕捉到从而打印到任务 B 的控制台
@@ -214,7 +216,6 @@ class OpenEvolve:
         # 4. 绑定私有控制台处理器 (可选)
         ch = logging.StreamHandler()
         # 在前缀加上任务标识，方便你在混乱的控制台中分辨
-        task_id = os.path.basename(os.path.dirname(os.path.dirname(self.output_dir)))
         ch.setFormatter(logging.Formatter(f"[{task_id}] %(message)s"))
         self.logger.addHandler(ch)
 
@@ -262,22 +263,26 @@ class OpenEvolve:
 
         if should_add_initial:
             self.logger.info("Adding initial program to database")
-            initial_program_id = str(uuid.uuid4())
+            
+            for island_idx in range(self.config.database.num_islands):
+                initial_program_id = str(uuid.uuid4())
+                
+                # 评估初始程序 (只评估一次以节省 Token，或者每个岛独立评估)
+                if island_idx == 0:
+                    initial_metrics = await self.evaluator.evaluate_program(
+                        self.initial_program_code, initial_program_id
+                    )
+                
+                initial_program = Program(
+                    id=initial_program_id,
+                    code=self.initial_program_code,
+                    language=self.config.language,
+                    metrics=initial_metrics, # 共用第一次评估的结果
+                    iteration_found=start_iteration,
+                )
 
-            # Evaluate the initial program
-            initial_metrics = await self.evaluator.evaluate_program(
-                self.initial_program_code, initial_program_id
-            )
-
-            initial_program = Program(
-                id=initial_program_id,
-                code=self.initial_program_code,
-                language=self.config.language,
-                metrics=initial_metrics,
-                iteration_found=start_iteration,
-            )
-
-            self.database.add(initial_program)
+                # 显式指定 target_island
+                self.database.add(initial_program, target_island=island_idx)
 
             # Check if combined_score is present in the metrics
             if "combined_score" not in initial_metrics:

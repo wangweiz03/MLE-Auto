@@ -52,7 +52,11 @@ class Evaluator:
         self.llm_ensemble = llm_ensemble
         self.prompt_sampler = prompt_sampler
         self.database = database
-        self.logger = logger or logging.getLogger(__name__)
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}")
+        else:
+            self.logger = logging.getLogger(__name__)
 
         # 核心：并发任务池（保留）
         self.task_pool = TaskPool(max_concurrency=config.parallel_evaluations)

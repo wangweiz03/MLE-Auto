@@ -19,7 +19,11 @@ class LLMEnsemble:
 
     def __init__(self, models_cfg: List[LLMModelConfig], logger):
         self.models_cfg = models_cfg
-        self.logger = logger
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}")
+        else:
+            self.logger = logging.getLogger(__name__)
 
         # Initialize models from the configuration
         self.models = [

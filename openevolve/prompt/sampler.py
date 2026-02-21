@@ -24,14 +24,18 @@ class PromptSampler:
     def __init__(self, config: PromptConfig, logger):
         self.config = config
         self.template_manager = TemplateManager(custom_template_dir=config.template_dir)
-        self.logger = logger
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}")
+        else:
+            self.logger = logging.getLogger(__name__)
 
         # Store custom template mappings
         self.system_template_override = None
         self.user_template_override = None
 
         # Only log once to reduce duplication
-        if not hasattr(logger, "_prompt_sampler_logged"):
+        if not hasattr(self.logger, "_prompt_sampler_logged"):
             self.logger.info("Initialized prompt sampler")
             self.logger._prompt_sampler_logged = True
 

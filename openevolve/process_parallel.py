@@ -94,7 +94,7 @@ def _worker_init(config_dict: dict, evaluation_file: str, parent_env: dict = Non
     _worker_prompt_sampler = None
 
 
-def _lazy_init_worker_components():
+def _lazy_init_worker_components(logger):
     """Lazily initialize expensive components on first use"""
     global _worker_evaluator
     global _worker_llm_ensemble
@@ -132,12 +132,12 @@ def _lazy_init_worker_components():
 
 
 def _run_iteration_worker(
-    iteration: int, db_snapshot: Dict[str, Any], parent_id: str, inspiration_ids: List[str]
+    iteration: int, db_snapshot: Dict[str, Any], parent_id: str, inspiration_ids: List[str], logger
 ) -> SerializableResult:
     """Run a single iteration in a worker process"""
     try:
         # Lazy initialization
-        _lazy_init_worker_components()
+        _lazy_init_worker_components(logger)
 
         # Reconstruct programs from snapshot
         programs = {pid: Program(**prog_dict) for pid, prog_dict in db_snapshot["programs"].items()}
@@ -291,7 +291,11 @@ class ProcessParallelController:
         self.database = database
         self.evolution_tracer = evolution_tracer
         self.file_suffix = file_suffix
-        self.logger = logger
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}")
+        else:
+            self.logger = logging.getLogger(__name__)
 
         self.executor: Optional[ProcessPoolExecutor] = None
         self.shutdown_event = mp.Event()
@@ -736,6 +740,7 @@ class ProcessParallelController:
                 db_snapshot,
                 parent.id,
                 [insp.id for insp in inspirations],
+                self.logger,
             )
 
             return future

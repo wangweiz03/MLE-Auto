@@ -35,7 +35,11 @@ class OpenAILLM(LLMInterface):
         self.api_key = model_cfg.api_key
         self.random_seed = getattr(model_cfg, "random_seed", None)
         self.reasoning_effort = getattr(model_cfg, "reasoning_effort", None)
-        self.logger = logger
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}")
+        else:
+            self.logger = logging.getLogger(__name__)
 
         # Set up API client
         # OpenAI client requires max_retries to be int, not None
@@ -48,7 +52,7 @@ class OpenAILLM(LLMInterface):
         )
 
         # Only log unique models to reduce duplication
-        if not hasattr(logger, "_initialized_models"):
+        if not hasattr(self.logger, "_initialized_models"):
             self.logger._initialized_models = set()
 
         if self.model not in self.logger._initialized_models:

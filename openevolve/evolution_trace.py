@@ -90,7 +90,11 @@ class EvolutionTracer:
         self.include_prompts = include_prompts
         self.compress = compress
         self.buffer_size = buffer_size
-        self.logger = logger
+        if logger:
+            # 关键：创建一个名为 "Task_ID.ParallelController" 的 logger
+            self.logger = logging.getLogger(f"{logger.name}.{__name__}")
+        else:
+            self.logger = logging.getLogger(__name__)
 
         # Track statistics
         self.stats = {
