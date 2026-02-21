@@ -3,3 +3,4 @@ __pycache__/
 kaggle.json
 .env
 competitions/
+catboost_info/
