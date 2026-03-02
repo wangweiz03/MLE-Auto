@@ -40,13 +40,8 @@ Output Format Requirements: Your output MUST follow the format of the EXAMPLE, w
 """
 
 description_info = """
-## Description: 
+## Description, Evaluation and Submission Instructions: 
 {description}
-
-## Evaluation and Submission Instructions: 
-{evaluation}
-
-{submission}
 
 ## Dataset Description: 
 {dataset_description}

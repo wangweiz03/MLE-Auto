@@ -1,6 +1,6 @@
 import pandas as pd
 import os
-
+from collections import defaultdict
 from langchain_core.tools import tool
 
 @tool

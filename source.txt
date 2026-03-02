@@ -1,3 +1,4 @@
-nomad2018-predict-transparent-conductors
-titanic
-playground-series-s4e6
+drug-design-challenge
+dsi-classification
+eliva-25-industrial-vision
+enpm808w-fall-2020-hw3-question-answering

@@ -99,6 +99,7 @@ class NodeExecutor:
         
         self.structure = Structure(base_dir, batch_name)
         self.tree = ""
+        self.csvinfo = pd.read_csv("info.csv")
         self.timeout = web_timeout
         self.driver_1: Optional[webdriver.Chrome] = None
         self.driver_2: Optional[webdriver.Chrome] = None
@@ -110,7 +111,7 @@ class NodeExecutor:
                           "get_csv_summary", 
                           "read_txt_md", 
                           "save"]
-        self.max_tool_call = 15
+        self.max_tool_call = 12
 
         self.llm_provider = OpenAILLMProvider(
             api_key=api_key,
@@ -840,8 +841,49 @@ class NodeExecutor:
             print(f"✗ Copy dataset failed for {comp_id}: {e}")
         
         return {"messages": update}
-    
+
     def Scrape(self, state: AgentState) -> AgentState:
+        print("\nPhase 3: Fetching web information...")
+        comp_id = self.todos[0]["name"]
+        update = []
+        info = {}
+
+        print(f"Fetching information for: {comp_id}")
+
+        try:
+            match = self.csvinfo[self.csvinfo["Slug"] == comp_id]
+
+            if not match.empty:
+                info["overview"] = str(match["Overview"].iloc[0])
+                info["dataset"] = str(match["DatasetDescription"].iloc[0])
+
+            # 关键检查
+            if info.get("overview") is None and info.get("dataset") is None:
+                print(
+                    f"✗ CSV information fetching failed for {comp_id}: "
+                    "overview and dataset-information Info missing"
+                )
+                update += [HumanMessage(content=
+                                "✗ CSV information fetching failed: "
+                                "overview and dataset-information Info missing")]
+                return {"messages": update}
+
+            # 保存结果
+            info_file = self.structure.comp_id_dir(comp_id) / "webinfo.json"
+            with open(info_file, 'w', encoding='utf-8') as f:
+                json.dump(info, f, indent=4, ensure_ascii=False)
+
+            self.todos[0]["web_info"] = True
+            update += [HumanMessage(content="✓ CSV information fetched")]
+            print(f"✓ CSV information fetched for {comp_id}")
+
+        except Exception as e:
+            update += [HumanMessage(content=f"✗ CSV information fetching failed: {e}")]
+            print(f"✗ CSV information fetching failed for {comp_id}: {e}")
+
+        return {"messages": update}
+    
+    def deprecated_Scrape(self, state: AgentState) -> AgentState:
         print("\nPhase 3: Scraping web information...")
         comp_id = self.todos[0]["name"]
         overview_url = f"https://www.kaggle.com/competitions/{comp_id}/overview"
@@ -1020,11 +1062,17 @@ class NodeExecutor:
             sample_description = self._load_sample_file("sample_description.txt")
             
             # Construct prompt
+            # infos = description_info.format(
+            #     description=web_info.get('description', ''),
+            #     evaluation=web_info.get('evaluation', ''),
+            #     submission=web_info.get('submission-instructions', ''),
+            #     dataset_description=web_info.get('dataset-description', ''),
+            #     tree_info=tree_info,
+            #     file_info=file_info
+            # )
             infos = description_info.format(
-                description=web_info.get('description', ''),
-                evaluation=web_info.get('evaluation', ''),
-                submission=web_info.get('submission-instructions', ''),
-                dataset_description=web_info.get('dataset-description', ''),
+                description=web_info.get('overview', ''),
+                dataset_description=web_info.get('dataset', ''),
                 tree_info=tree_info,
                 file_info=file_info
             )
