@@ -13,7 +13,6 @@ class Task(TypedDict):
     metric: bool
     prepare: bool
     retry: int
-    msg_begin: int
     prepares: list[BaseMessage]
     errors: list[str]
     

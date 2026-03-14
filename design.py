@@ -3,37 +3,23 @@ from langgraph.prebuilt import ToolNode
 from pathlib import Path
 from utils.nodes import NodeExecutor
 from utils.state import AgentState
-from utils.task import Task
 from tools.tools import (
                         list_directory_contents, 
                         get_csv_summary, 
                         read_txt_md, 
                         save)
 
-def Graph(batch_name, retry):
+def Graph(batch_name, competition):
     tools = [list_directory_contents, 
             get_csv_summary, 
             read_txt_md, 
             save]
-
-    with open("source.txt", 'r', encoding='utf-8') as f:
-        competitions = [
-            Task(
-                name = line.strip(), retry = retry, success = False,
-                download = False, copy = False, web_info = False, 
-                perceive = False, describe = False, gen_prep = False, 
-                metric = False, prepare = False, msg_begin = 0,
-                prepares = [], errors = []
-            )
-            for line in list(set(f)) if line.strip() and not line.startswith('#')
-        ]
             
     Nodes = NodeExecutor(
         base_dir = Path("./").resolve(),
         batch_name = batch_name,
         web_timeout = 80,
-        todos = competitions,
-        dones = [],
+        todo = competition,
         tools = tools
     )
 
@@ -54,9 +40,9 @@ def Graph(batch_name, retry):
     graph.add_node("prepare", Nodes.Prepare)            # bool
     graph.add_node("R6", lambda state:{"messages": []})
     graph.add_node("metric", Nodes.Metric)              # bool
-    graph.add_node("next", Nodes.Next)                  # switching
-    graph.add_node("R7", lambda state:{"messages": []})
-    graph.add_node("summarize", Nodes.Summarize)
+    ## graph.add_node("next", Nodes.Next)                  # switching
+    ## graph.add_node("R7", lambda state:{"messages": []})
+    ## graph.add_node("summarize", Nodes.Summarize)
 
     # 线性进展
     graph.add_edge(START, "download")
@@ -65,7 +51,7 @@ def Graph(batch_name, retry):
         "R1",
         Nodes.Router1,
         {
-            "failed": "next",
+            "failed": END,
             "successful": "copy"
         }
     )
@@ -74,7 +60,7 @@ def Graph(batch_name, retry):
         "R2",
         Nodes.Router2,
         {
-            "failed": "next",
+            "failed": END,
             "successful": "web_info"
         }
     )
@@ -83,7 +69,7 @@ def Graph(batch_name, retry):
         "R3",
         Nodes.Router3,
         {
-            "failed": "next",
+            "failed": END,
             "successful": "perceive"
         }
     )
@@ -102,7 +88,7 @@ def Graph(batch_name, retry):
         "R5",
         Nodes.Router5,
         {
-            "failed": "next",
+            "failed": END,
             "successful": "prepare"
         }
     )
@@ -111,21 +97,22 @@ def Graph(batch_name, retry):
         "R6",
         Nodes.Router6,
         {
-            "failed": "next",
+            "failed": END,
             "retry": "prepare", # 可以提前到 describe
             "successful": "metric"
         }
     )
-    graph.add_edge("metric", "next")
-    graph.add_edge("next", "R7")
-    graph.add_conditional_edges(
-        "R7",
-        Nodes.Router7,
-        {
-            "done": "summarize",
-            "todo": "download"
-        }
-    )
-    graph.add_edge("summarize", END)
+    graph.add_edge("metric", END)
+    ## graph.add_edge("metric", "next")
+    ## graph.add_edge("next", "R7")
+    ## graph.add_conditional_edges(
+    ##     "R7",
+    ##     Nodes.Router7,
+    ##     {
+    ##         "done": "summarize",
+    ##         "todo": "download"
+    ##     }
+    ## )
+    ## graph.add_edge("summarize", END)
     
     return graph

@@ -16,7 +16,7 @@ class OpenAILLMProvider:
             model=self.model,
             api_key=self.api_key,
             base_url=self.base_url,
-            max_tokens=20000
+            max_tokens=5000
         ).bind_tools(tools)
         
         self.outlen = 200

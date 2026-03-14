@@ -20,6 +20,7 @@ dependencies = [
     "pypdf>=6.6.2",
     "scikit-learn>=1.8.0",
     "selenium>=4.40.0",
+    "tifffile>=2026.3.3",
     "tqdm>=4.67.3",
     "typing>=3.10.0.0",
 ]

@@ -80,8 +80,7 @@ class NodeExecutor:
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         model: Optional[str] = None,
-        todos: List[Task] = None,
-        dones: List[Task] = [],
+        todo: Task = None,
         tools: List[Any] = None
     ) -> None:
         """Initialize the NodeExecutor.
@@ -126,9 +125,7 @@ class NodeExecutor:
             tools=tools
         )
         
-        self.todos = todos
-        self.dones = dones
-        self.total = len(self.todos)
+        self.todo = todo
         
         with open(self.structure.BASE / "config.yaml", 'r', encoding='utf-8') as file:
             self.format_yaml = yaml.safe_load(file)
@@ -722,12 +719,12 @@ class NodeExecutor:
         Returns:
             Updated agent state
         """
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         comp_dir = self.structure.comp_id_dir(comp_id)
         comp_dir.mkdir(parents=True, exist_ok=True)
         
         print(f"\n{'='*60}")
-        print(f"[{len(self.dones)+1}/{self.total}] PROCESSING COMPETITION: {comp_id}")
+        print(f"[PROCESSING COMPETITION: {comp_id}")
         print(f"{'='*60}")
         print("\nPhase 1: Downloading competition...")
         update = []
@@ -736,12 +733,12 @@ class NodeExecutor:
         result = self.download(comp_id, target_dir)
         
         if result["success"]:
-            self.todos[0]["download"] = True
+            self.todo["download"] = True
             update += [HumanMessage(content="✓ Download completed")]
             print(f"✓ Download completed for {comp_id}")
         else:
             error_msg = result.get('error', 'Unknown error')
-            self.todos[0]["errors"].append(
+            self.todo["errors"].append(
                 f"Download dataset failed: {error_msg}"
             )
             update += [HumanMessage(content=f"✗ Download failed: {error_msg}")]
@@ -759,7 +756,7 @@ class NodeExecutor:
             Updated agent state
         """
         print("\nPhase 2: Copying and extracting dataset...")
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         log_file = self.structure.LOGS_COPY_DIR / f"{comp_id}.log"
         update = []
         
@@ -812,7 +809,7 @@ class NodeExecutor:
             file_file = self.structure.comp_id_dir(comp_id) / "fileinfo.txt"
             open(file_file, 'w', encoding='utf-8')
             
-            self.todos[0]["copy"] = True
+            self.todo["copy"] = True
             update += [HumanMessage(content="✓ Dataset copied and extracted")]
             print(f"✓ Dataset copied and extracted for {comp_id}")
             
@@ -836,7 +833,7 @@ class NodeExecutor:
             with open(tree_file, 'w', encoding='utf-8') as file:
                 file.write("Error copying files.")
             
-            self.todos[0]["errors"].append(f"Copy dataset failed: {e}")
+            self.todo["errors"].append(f"Copy dataset failed: {e}")
             update += [HumanMessage(content=f"✗ Copy dataset failed: {e}")]
             print(f"✗ Copy dataset failed for {comp_id}: {e}")
         
@@ -844,7 +841,7 @@ class NodeExecutor:
 
     def Scrape(self, state: AgentState) -> AgentState:
         print("\nPhase 3: Fetching web information...")
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         update = []
         info = {}
 
@@ -873,7 +870,7 @@ class NodeExecutor:
             with open(info_file, 'w', encoding='utf-8') as f:
                 json.dump(info, f, indent=4, ensure_ascii=False)
 
-            self.todos[0]["web_info"] = True
+            self.todo["web_info"] = True
             update += [HumanMessage(content="✓ CSV information fetched")]
             print(f"✓ CSV information fetched for {comp_id}")
 
@@ -885,7 +882,7 @@ class NodeExecutor:
     
     def deprecated_Scrape(self, state: AgentState) -> AgentState:
         print("\nPhase 3: Scraping web information...")
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         overview_url = f"https://www.kaggle.com/competitions/{comp_id}/overview"
         data_url = f"https://www.kaggle.com/competitions/{comp_id}/data"
         update = []
@@ -965,7 +962,7 @@ class NodeExecutor:
             with open(info_file, 'w', encoding='utf-8') as f:
                 json.dump(info, f, indent=4, ensure_ascii=False)
 
-            self.todos[0]["web_info"] = True
+            self.todo["web_info"] = True
             update += [HumanMessage(content="✓ Web information scraped")]
             print(f"✓ Web information scraped for {comp_id}")
 
@@ -977,19 +974,19 @@ class NodeExecutor:
     
     def Perceive(self, state: AgentState) -> AgentState:
         print("\nPhase 4: Perceiving dataset information...")
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         update = []
         
         try:
             # update
             if isinstance(state["messages"][-1], ToolMessage):
                 if "saved" in state["messages"][-1].content:
-                    self.todos[0]["perceive"] = True
+                    self.todo["perceive"] = True
                     update += [HumanMessage(content="✓ File info digested")]
                     print(f"✓ File info digested for {comp_id}")
                     return {"messages": update}
                 
-            tool_messages = [tool_info.content for tool_info in state["messages"][self.todos[0]["msg_begin"]:] if isinstance(tool_info, ToolMessage)]
+            tool_messages = [tool_info.content for tool_info in state["messages"] if isinstance(tool_info, ToolMessage)]
             if len(tool_messages) > self.max_tool_call:
                 raise Exception(f"Tool call times exceeded maximum({self.max_tool_call}), which indicates unsafe deadloop")
             
@@ -1021,10 +1018,10 @@ class NodeExecutor:
             
         except Exception as e:
             update += [HumanMessage(content=f"✗ File info digestion failed halfway: {e}")]
-            self.todos[0]["errors"].append(
+            self.todo["errors"].append(
                 f"File info digestion failed: {e}"
             )
-            self.todos[0]["perceive"] = True
+            self.todo["perceive"] = True
             print(f"✗ File info digestion for {comp_id} failed halfway: {e}")
             
         return {"messages": update}
@@ -1041,7 +1038,7 @@ class NodeExecutor:
         """
         print("\nPhase 5: Generating description...")
 
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         update = []
         
         try:
@@ -1089,13 +1086,13 @@ class NodeExecutor:
             with open(desc_file, 'w', encoding='utf-8') as file:
                 file.write(response.content)
             
-            self.todos[0]["describe"] = True
+            self.todo["describe"] = True
             update += [response, HumanMessage(content="✓ Description generated")]
             print(f"✓ Description generated for {comp_id}")
                 
         except Exception as e:
             update += [HumanMessage(content=f"✗ Description generation failed: {e}")]
-            self.todos[0]["errors"].append(
+            self.todo["errors"].append(
                 f"Description generation failed: {e}"
             )
             print(f"✗ Description generation failed for {comp_id}: {e}")
@@ -1112,7 +1109,7 @@ class NodeExecutor:
             Updated agent state
         """
         print("\nPhase 6: Generating prepare script and Preparing...")
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         update = []
         
         try:
@@ -1134,12 +1131,12 @@ class NodeExecutor:
             update += query
             
             response = self.llm_provider.query(
-                [query[0]] + self.todos[0]["prepares"][-2:] + [query[1]] # 只取上一组记录
+                [query[0]] + self.todo["prepares"][-2:] + [query[1]] # 只取上一组记录
             )
             
-            self.todos[0]["gen_prep"] = True
+            self.todo["gen_prep"] = True
             update += [response, HumanMessage(content="✓ Prepare script generated")]
-            self.todos[0]["prepares"] += [query[1]]
+            self.todo["prepares"] += [query[1]]
             prepare_file = self.structure.comp_id_dir(comp_id) / "prepare.py"
             with open(prepare_file, 'w', encoding='utf-8') as f:
                 f.write(response.content)
@@ -1147,8 +1144,8 @@ class NodeExecutor:
             
         except Exception as e:
             update += [HumanMessage(content=f"✗ Prepare script generation failed: {e}")]
-            self.todos[0]["retry"] = -1
-            self.todos[0]["errors"].append(
+            self.todo["retry"] = -1
+            self.todo["errors"].append(
                 f"Prepare script generation failed: {e}"
             )
             print(f"✗ Prepare script generation failed for {comp_id}: {e}")
@@ -1165,43 +1162,43 @@ class NodeExecutor:
             
             self.prepare_implement(comp_id)
             
-            self.todos[0]["prepare"] = True
+            self.todo["prepare"] = True
             update += [HumanMessage(content="✓ Data preparation completed")]
             print(f"✓ Data preparation completed for {comp_id}")
             
             # Response and Feedback
-            self.todos[0]["prepares"] += [
+            self.todo["prepares"] += [
                 AIMessage(content=think),
                 AIMessage(content=prepare_code)                          
             ]
-            self.todos[0]["prepares"] += [
+            self.todo["prepares"] += [
                 HumanMessage(
                     content="Data preparation successful using the latest code script"
                 )
             ]
             
         except Exception as e:
-            self.todos[0]["retry"] -= 1
-            self.todos[0]["errors"].append(f"✗ Data preparation failed: {e}")
+            self.todo["retry"] -= 1
+            self.todo["errors"].append(f"✗ Data preparation failed: {e}")
             
             # Response and Feedback
-            self.todos[0]["prepares"] += [
+            self.todo["prepares"] += [
                 AIMessage(content=think if think != "VOID" else response.content),
                 AIMessage(content=prepare_code if prepare_code != "VOID" else str(e))                          
             ]
-            self.todos[0]["prepares"] += [
+            self.todo["prepares"] += [
                 HumanMessage(content=f"Data preparation failed using the latest code script: {e}")
             ]
             
-            if self.todos[0]["retry"] > -1:
+            if self.todo["retry"] > -1:
                 retry_msg = (
                     f"✗ Data preparation failed: {e}\n"
-                    f"Retrying (Remaining attempts: {self.todos[0]['retry']})..."
+                    f"Retrying (Remaining attempts: {self.todo['retry']})..."
                 )
                 update += [HumanMessage(content=retry_msg)]
                 print(
                     f"✗ Data preparation failed for {comp_id}: {e}\n"
-                    f"Retrying (Remaining attempts: {self.todos[0]['retry']})..."
+                    f"Retrying (Remaining attempts: {self.todo['retry']})..."
                 )
             else:
                 update += [HumanMessage(content=f"✗ Data preparation FAILED: {e}")]
@@ -1219,7 +1216,7 @@ class NodeExecutor:
             Updated agent state
         """
         print("\nPhase 7: Generating metric...")
-        comp_id = self.todos[0]["name"]
+        comp_id = self.todo["name"]
         update = []
         
         try: 
@@ -1269,13 +1266,13 @@ class NodeExecutor:
             with open(metric_file, 'w', encoding='utf-8') as file:
                 file.write(metric_code)
                 
-            self.todos[0]["metric"] = True
+            self.todo["metric"] = True
             update += [response, HumanMessage(content="✓ Metric script generated")]
             print(f"✓ Metric script generated for {comp_id}")
 
         except Exception as e:
             update += [HumanMessage(content=f"✗ Metric script generation failed: {e}")]
-            self.todos[0]["errors"].append(
+            self.todo["errors"].append(
                 f"Metric script generation failed: {e}"
             )
             print(f"✗ Metric script generation failed for {comp_id}: {e}")
@@ -1287,142 +1284,136 @@ class NodeExecutor:
     # Workflow Management Methods
     # ========================================================================
     
-    def Next(self, state: AgentState) -> AgentState:
-        """Complete current task and move to next.
+    # def Next(self, state: AgentState) -> AgentState:
+    #     """Complete current task and move to next.
         
-        Args:
-            state: Current agent state
+    #     Args:
+    #         state: Current agent state
             
-        Returns:
-            Updated agent state
-        """
-        current_task = self.todos[0]
-        comp_id = current_task["name"]
+    #     Returns:
+    #         Updated agent state
+    #     """
+    #     current_task = self.todo
+    #     comp_id = current_task["name"]
         
         
-        current_task["success"] = all([
-            current_task["download"],
-            current_task["copy"],
-            current_task["web_info"],
-            current_task["describe"],
-            current_task["prepare"],
-            current_task["metric"]
-        ])
+    #     current_task["success"] = all([
+    #         current_task["download"],
+    #         current_task["copy"],
+    #         current_task["web_info"],
+    #         current_task["describe"],
+    #         current_task["prepare"],
+    #         current_task["metric"]
+    #     ])
 
-        print(f"\n✓ Successful for {comp_id}" if current_task["success"] else f"\n✗ Failed for {comp_id}")
+    #     print(f"\n✓ Successful for {comp_id}" if current_task["success"] else f"\n✗ Failed for {comp_id}")
         
-        # Save preparation history
-        preps_file = self.structure.comp_id_dir(comp_id) / "prepares.json"
-        preps = []
+    #     # Save preparation history
+    #     preps_file = self.structure.comp_id_dir(comp_id) / "prepares.json"
+    #     preps = []
         
-        for idx in range(0, len(current_task["prepares"]), 4):
-            if idx + 3 < len(current_task["prepares"]):
-                prep_entry = {
-                    "description": current_task["prepares"][idx].content,
-                    "think": current_task["prepares"][idx + 1].content,
-                    "code": current_task["prepares"][idx + 2].content,
-                    "feedback": current_task["prepares"][idx + 3].content
-                }
-                preps.append(prep_entry)
-        with open(preps_file, "w", encoding='utf-8') as file:
-            json.dump(preps, file, indent=4, ensure_ascii=False)
+    #     for idx in range(0, len(current_task["prepares"]), 4):
+    #         if idx + 3 < len(current_task["prepares"]):
+    #             prep_entry = {
+    #                 "description": current_task["prepares"][idx].content,
+    #                 "think": current_task["prepares"][idx + 1].content,
+    #                 "code": current_task["prepares"][idx + 2].content,
+    #                 "feedback": current_task["prepares"][idx + 3].content
+    #             }
+    #             preps.append(prep_entry)
+    #     with open(preps_file, "w", encoding='utf-8') as file:
+    #         json.dump(preps, file, indent=4, ensure_ascii=False)
         
-        # Save session logs
-        session_file = self.structure.TASK_DIR / f"session-{self.structure.TASK}.txt"
-        with open(session_file, "a", encoding='utf-8') as file:
-            file.write(f"{'='*15}{comp_id}{'='*15}\n\n")
-            for message in state["messages"][current_task["msg_begin"]:]:
-                file.write(f"[{type(message).__name__}]\n{message}\n\n\n")
-                
-        # Move task from todos to dones
-        self.dones.append(self.todos.pop(0))
-        if self.todos:
-            self.todos[0]["msg_begin"] = len(state["messages"])
+    #     # Save session logs
+    #     session_file = self.structure.TASK_DIR / f"session-{self.structure.TASK}.txt"
+    #     with open(session_file, "a", encoding='utf-8') as file:
+    #         file.write(f"{'='*15}{comp_id}{'='*15}\n\n")
+    #         for message in state["messages"][current_task["msg_begin"]:]:
+    #             file.write(f"[{type(message).__name__}]\n{message}\n\n\n")
         
-        return {"messages": []}
+    #     return {"messages": []}
     
-    def _append_info(self, comp_id):
-        match = self.csv[self.csv["Name"] == comp_id]
-        if not match.empty:
-            row = match.iloc[0]
-            with open(self.structure.public_dir(comp_id) / "description.txt", "a", encoding="utf-8") as file:
-                file.write(append_info.format(
-                    modality=row.get('Modality', 'Unknown'),
-                    tasktype=row.get('Task', 'Unknown'),
-                    filesize=row.get('Final Size', 'Unknown'),
-                    cg=row.get('CPU/GPU', 'CPU')
-                ))
-        else:
-            print(f"Competition {comp_id} not found in CSV")
+    # def _append_info(self, comp_id):
+    #     match = self.csv[self.csv["Name"] == comp_id]
+    #     if not match.empty:
+    #         row = match.iloc[0]
+    #         with open(self.structure.public_dir(comp_id) / "description.txt", "a", encoding="utf-8") as file:
+    #             file.write(append_info.format(
+    #                 modality=row.get('Modality', 'Unknown'),
+    #                 tasktype=row.get('Task', 'Unknown'),
+    #                 filesize=row.get('Final Size', 'Unknown'),
+    #                 cg=row.get('CPU/GPU', 'CPU')
+    #             ))
+    #     else:
+    #         print(f"Competition {comp_id} not found in CSV")
     
-    def _create_yaml(self, comp_id):
-        data = self.format_yaml.copy()
-        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
-            description = file.read()
-        data["prompt"]["system_message"] = evolve_description.format(description=description)
-        with open(self.structure.utils_dir(comp_id) / "config.yaml", "w", encoding="utf-8") as file:
-            yaml.dump(data, file, allow_unicode=True, sort_keys=False)
+    # def _create_yaml(self, comp_id):
+    #     data = self.format_yaml.copy()
+    #     with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
+    #         description = file.read()
+    #     data["prompt"]["system_message"] = evolve_description.format(description=description)
+    #     with open(self.structure.utils_dir(comp_id) / "config.yaml", "w", encoding="utf-8") as file:
+    #         yaml.dump(data, file, allow_unicode=True, sort_keys=False)
             
-    def _create_solution(self, comp_id):
-        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
-            description = file.read()
-        sample_solution = self._load_sample_file("sample_solution.py")
-        response = self.llm_provider.query(gen_solution_script.format(
-            description = description,
-            solution_sample = sample_solution
-        ))
-        _, solution_code = self._clean_code_output(response.content)
-        with open(self.structure.evo_dir(comp_id) / "init.py", "w", encoding="utf-8") as file:
-            file.write(solution_code)
+    # def _create_solution(self, comp_id):
+    #     with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
+    #         description = file.read()
+    #     sample_solution = self._load_sample_file("sample_solution.py")
+    #     response = self.llm_provider.query(gen_solution_script.format(
+    #         description = description,
+    #         solution_sample = sample_solution
+    #     ))
+    #     _, solution_code = self._clean_code_output(response.content)
+    #     with open(self.structure.evo_dir(comp_id) / "init.py", "w", encoding="utf-8") as file:
+    #         file.write(solution_code)
             
-    def Summarize(self, state: AgentState) -> AgentState:
-        """Generate final summary of all processed competitions.
+    # def Summarize(self, state: AgentState) -> AgentState:
+    #     """Generate final summary of all processed competitions.
         
-        Args:
-            state: Current agent state
+    #     Args:
+    #         state: Current agent state
             
-        Returns:
-            Updated agent state (unchanged)
-        """
-        print(f"\n{'='*60}")
-        print("FINAL SUMMARY PHASE")
-        print(f"{'='*60}")
+    #     Returns:
+    #         Updated agent state (unchanged)
+    #     """
+    #     print(f"\n{'='*60}")
+    #     print("FINAL SUMMARY PHASE")
+    #     print(f"{'='*60}")
         
-        # summarize
-        summary(
-            comps_dir_1=self.structure.DATA_DIR,
-            comps_dir_2=self.structure.COMP_DIR,
-            csv_name=self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv",
-            json_name_1=self.structure.TASK_DIR / f"traj-prep-{self.structure.TASK}.json",
-            json_name_2=self.structure.TASK_DIR / f"traj-perv-{self.structure.TASK}.json",
-            TIMEOUT=10
-        )
-        self.csv = pd.read_csv(self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv")
+    #     # summarize
+    #     summary(
+    #         comps_dir_1=self.structure.DATA_DIR,
+    #         comps_dir_2=self.structure.COMP_DIR,
+    #         csv_name=self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv",
+    #         json_name_1=self.structure.TASK_DIR / f"traj-prep-{self.structure.TASK}.json",
+    #         json_name_2=self.structure.TASK_DIR / f"traj-perv-{self.structure.TASK}.json",
+    #         TIMEOUT=10
+    #     )
+    #     self.csv = pd.read_csv(self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv")
         
-        print(f"\n{'='*60}")
-        print("PIPELINE COMPLETE - SUMMARY")
-        print(f"{'='*60}")
-        print(f"Total competitions processed: {len(self.dones)}")
+    #     print(f"\n{'='*60}")
+    #     print("PIPELINE COMPLETE - SUMMARY")
+    #     print(f"{'='*60}")
         
-        successful = [task for task in self.dones if task["success"]]
-        failed = [task for task in self.dones if not task["success"]]
+    #     successful = [task for task in self.dones if task["success"]]
+    #     failed = [task for task in self.dones if not task["success"]]
         
-        print(f"\nSuccessful competitions ({len(successful)}):")
+    #     print(f"\nSuccessful competitions ({len(successful)}):")
 
-        for task in successful:
-            self._append_info(task["name"])
-            self._create_yaml(task["name"])
-            self._create_solution(task["name"])
+    #     for task in successful:
+    #         self._append_info(task["name"])
+    #         self._create_yaml(task["name"])
+    #         self._create_solution(task["name"])
             
-        for task in successful:
-            print(f"  - {task['name']}")
+    #     for task in successful:
+    #         print(f"  - {task['name']}")
                 
-        print(f"\nFailed competitions ({len(failed)}):")
-        for task in failed:
-            errors = ', '.join(task['errors']) if task['errors'] else "Unknown error"
-            print(f"  - {task['name']}: {errors}")
+    #     print(f"\nFailed competitions ({len(failed)}):")
+    #     for task in failed:
+    #         errors = ', '.join(task['errors']) if task['errors'] else "Unknown error"
+    #         print(f"  - {task['name']}: {errors}")
         
-        return {"messages": []}
+    #     return {"messages": []}
     
     # ========================================================================
     # Routing Methods
@@ -1430,33 +1421,29 @@ class NodeExecutor:
     
     def Router1(self, state: AgentState) -> str:
         """Route based on download status."""
-        return "successful" if self.todos[0]["download"] else "failed"
+        return "successful" if self.todo["download"] else "failed"
     
     def Router2(self, state: AgentState) -> str:
         """Route based on copy status."""
-        return "successful" if self.todos[0]["copy"] else "failed"
+        return "successful" if self.todo["copy"] else "failed"
     
     def Router3(self, state: AgentState) -> str:
         """Route based on web info status."""
-        return "successful" if self.todos[0]["web_info"] else "failed"
+        return "successful" if self.todo["web_info"] else "failed"
     
     def Router4(self, state: AgentState) -> str: # added
         """Route based on file info status."""
-        return "successful" if self.todos[0]["perceive"] else "continue"
+        return "successful" if self.todo["perceive"] else "continue"
     
     def Router5(self, state: AgentState) -> str:
         """Route based on describe status."""
-        return "successful" if self.todos[0]["describe"] else "failed"
+        return "successful" if self.todo["describe"] else "failed"
     
     def Router6(self, state: AgentState) -> str:
         """Route based on prepare status."""
-        if self.todos[0]["prepare"]:
+        if self.todo["prepare"]:
             return "successful"
-        elif self.todos[0]["retry"] > -1:
+        elif self.todo["retry"] > -1:
             return "retry"
         else:
             return "failed"
-    
-    def Router7(self, state: AgentState) -> str:
-        """Route based on remaining todos."""
-        return "todo" if self.todos else "done"
