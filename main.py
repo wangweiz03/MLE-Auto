@@ -1,13 +1,44 @@
+import asyncio
+
 from utils.state import AgentState
 from design import Graph
 from datetime import datetime
 from utils.task import Task
-import asyncio
+from utils.nodes import NodeExecutor
 
 MAX_CONCURRENT = 4
 NAME = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-glm5-image"
 
-async def run_competition(comp, retry):
+def summarize(tasks):
+    """
+    Generate final summary of all processed competitions.
+
+    Args:
+        tasks: list[dict]  所有任务结果
+        executor: NodeExecutor (用于调用原来的工具函数)
+    """
+
+    print("\n" + "="*60)
+    print("FINAL SUMMARY PHASE")
+    print("="*60)
+
+    successful = [task for task in tasks if task["success"]]
+    failed = [task for task in tasks if not task["success"]]
+
+    print(f"\nSuccessful competitions ({len(successful)}):")
+
+    for task in successful:
+        print(f"  - {task['name']}")
+
+    print(f"\nFailed competitions ({len(failed)}):")
+
+    for task in failed:
+
+        errors = ", ".join(task["errors"]) if task["errors"] else "Unknown error"
+
+        print(f"  - {task['name']}: {errors}")
+        
+async def run_competition(comp):
 
     agent = AgentState({"messages": []})
 
@@ -16,7 +47,9 @@ async def run_competition(comp, retry):
         competition=comp
     ).compile()
 
-    await app.ainvoke(agent)
+    result = await app.ainvoke(agent)
+    
+    return result["task_result"]
 
 
 async def main():
@@ -40,11 +73,13 @@ async def main():
 
         async with sem:
 
-            await run_competition(comp, retry=2)
+            return await run_competition(comp)
 
     tasks = [worker(c) for c in competitions]
 
-    await asyncio.gather(*tasks)
+    results = await asyncio.gather(*tasks)
+    
+    summarize(results)
 
 
 if __name__ == "__main__":

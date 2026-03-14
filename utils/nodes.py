@@ -15,11 +15,6 @@ import py7zr
 import zipfile
 import importlib.util
 from tqdm.auto import tqdm
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.chrome.options import Options
 from dotenv import load_dotenv
 
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
@@ -76,7 +71,6 @@ class NodeExecutor:
         self,
         base_dir: str,
         batch_name: str,
-        web_timeout: int,
         api_key: Optional[str] = None,
         base_url: Optional[str] = None,
         model: Optional[str] = None,
@@ -99,9 +93,6 @@ class NodeExecutor:
         self.structure = Structure(base_dir, batch_name)
         self.tree = ""
         self.csvinfo = pd.read_csv("info.csv")
-        self.timeout = web_timeout
-        self.driver_1: Optional[webdriver.Chrome] = None
-        self.driver_2: Optional[webdriver.Chrome] = None
         
         if tools is None:
             self.tools = []
@@ -110,14 +101,14 @@ class NodeExecutor:
                           "get_csv_summary", 
                           "read_txt_md", 
                           "save"]
-        self.max_tool_call = 12
+        self.max_tool_call = 20
 
         self.llm_provider = OpenAILLMProvider(
             api_key=api_key,
             base_url=base_url,
             model=model
         )
-        
+            
         self.llm_provider_tools = OpenAILLMProvider(
             api_key=api_key,
             base_url=base_url,
@@ -339,127 +330,6 @@ class NodeExecutor:
         self.tree = ""
         self._generate_tree(start_path, max_depth)
         return self.tree
-    
-    # ========================================================================
-    # Web Scraping Methods
-    # ========================================================================
-    
-    def _create_driver(self, id) -> webdriver.Chrome:
-        """Create and configure Chrome WebDriver for headless browsing.
-        
-        Returns:
-            Configured Chrome WebDriver instance
-        """ 
-        chrome_options = Options()
-        chrome_options.add_argument('--headless')
-        chrome_options.add_argument('--no-sandbox')
-        chrome_options.add_argument('--disable-dev-shm-usage')
-        chrome_options.add_argument('--disable-gpu')
-        chrome_options.add_argument('--window-size=1920,1080')
-        chrome_options.add_argument('--blink-settings=imagesEnabled=false')
-        
-        if id == 1:
-            self.driver_1 = webdriver.Chrome(options=chrome_options)
-        else:
-            self.driver_2 = webdriver.Chrome(options=chrome_options)
-    
-    def _close_driver(self, id) -> None:
-        """Close the WebDriver if it exists."""
-        if id == 1:
-            self.driver_1.quit()
-            self.driver_1 = None
-        else:
-            self.driver_2.quit()
-            self.driver_2 = None 
-    
-    def _extract_content(self, element) -> str:
-        """Extract formatted text content from a web element.
-        
-        Args:
-            element: Selenium WebElement
-            
-        Returns:
-            Formatted text content
-        """
-        content_elements = element.find_elements(
-            By.XPATH, 
-            ".//h1 | .//h2 | .//h3 | .//h4 | .//h5 | .//h6 | .//p | .//ul | .//pre"
-        )
-        
-        formatted_text = ""
-        for elem in content_elements:
-            tag_name = elem.tag_name
-            text = elem.text.strip()
-            
-            if not text:
-                continue
-            
-            if tag_name.startswith('h'):
-                level = int(tag_name[1])
-                formatted_text += f"{'#' * level} {text}\n\n"
-            elif tag_name == "p":
-                formatted_text += text + "\n\n"
-            elif tag_name == "ul":
-                list_items = elem.find_elements(By.TAG_NAME, "li")
-                for li in list_items:
-                    li_text = li.text.strip()
-                    if li_text:
-                        formatted_text += f"• {li_text}\n"
-                formatted_text += "\n"
-            elif tag_name == "pre":
-                code_elements = elem.find_elements(By.TAG_NAME, "code")
-                if code_elements:
-                    code_text = code_elements[0].text.strip()
-                    if code_text:
-                        formatted_text += f"```\n{code_text}\n```\n\n"
-                else:
-                    formatted_text += f"```\n{text}\n```\n\n"
-        
-        return formatted_text.strip()
-    
-    def _get_content_by_id_from_page(self, driver, element_id: str) -> Tuple[Optional[str], Optional[str]]:
-        """Get content from a specific element ID from current page.
-        
-        Args:
-            element_id: HTML element ID
-            
-        Returns:
-            Tuple of (content, error_message)
-        """
-        try:
-            timeout = 5 if element_id == "submission-instructions" else self.timeout
-            WebDriverWait(driver, timeout).until(
-                EC.presence_of_element_located((By.ID, element_id))
-            )
-            
-            element = driver.find_element(By.ID, element_id)
-            content = self._extract_content(element)
-            return content, None
-            
-        except Exception as e:
-            return None, str(e)
-    
-    def _get_content_by_style_from_page(self, driver) -> Tuple[Optional[str], Optional[str]]:
-        """Get content from element with specific style from current page.
-        
-        Returns:
-            Tuple of (content, error_message)
-        """
-        try:
-            WebDriverWait(driver, self.timeout).until(
-                EC.presence_of_element_located(
-                    (By.XPATH, "//div[contains(@style, 'min-height: 80px;')]")
-                )
-            )
-            
-            element = driver.find_element(
-                By.XPATH, "//div[contains(@style, 'min-height: 80px;')]"
-            )
-            content = self._extract_content(element)
-            return content, None
-            
-        except Exception as e:
-            return None, str(e)
     
     # ========================================================================
     # File Loading and Processing Methods
@@ -880,97 +750,6 @@ class NodeExecutor:
 
         return {"messages": update}
     
-    def deprecated_Scrape(self, state: AgentState) -> AgentState:
-        print("\nPhase 3: Scraping web information...")
-        comp_id = self.todo["name"]
-        overview_url = f"https://www.kaggle.com/competitions/{comp_id}/overview"
-        data_url = f"https://www.kaggle.com/competitions/{comp_id}/data"
-        update = []
-        info = {}
-
-        print(f"Scraping information for: {comp_id}")
-
-        def scrape_overview():
-            self._create_driver(1)
-            print("Scraping /overview...")
-            try:
-                self.driver_1.get(overview_url)
-
-                result = {}
-                description, desc_error = self._get_content_by_id_from_page(
-                    element_id="description", driver=self.driver_1
-                )
-                result["description"] = description if description else None
-
-                evaluation, eval_error = self._get_content_by_id_from_page(
-                    element_id="evaluation", driver=self.driver_1
-                )
-                result["evaluation"] = evaluation if evaluation else None
-
-                submission, sub_error = self._get_content_by_id_from_page(
-                    element_id="submission-instructions", driver=self.driver_1
-                )
-                result["submission-instructions"] = submission if submission else None
-
-                return result
-            finally:
-                self._close_driver(1)
-
-        def scrape_data():
-            self._create_driver(2)
-            print("Scraping /data...")
-            try:
-                self.driver_2.get(data_url)
-
-                result = {}
-                dataset_desc, ds_error = self._get_content_by_style_from_page(driver=self.driver_2)
-                if not dataset_desc:
-                    dataset_desc, ds_error = self._get_content_by_id_from_page(
-                        element_id="dataset-description", driver=self.driver_2
-                    )
-
-                result["dataset-description"] = dataset_desc if dataset_desc else None
-                return result
-            finally:
-                self._close_driver(2)
-
-        try:
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                futures = {
-                    executor.submit(scrape_overview): "overview",
-                    executor.submit(scrape_data): "data",
-                }
-
-                for future in as_completed(futures):
-                    page_type = futures[future]
-                    result = future.result()
-                    info.update(result)
-
-            # 关键检查
-            if info.get("description") is None and info.get("evaluation") is None:
-                print(
-                    f"✗ Web information scraping failed for {comp_id}: "
-                    "Description and Evaluation Info missing"
-                )
-                update += [HumanMessage(content=
-                                "✗ Web information scraping failed: "
-                                "Description and Evaluation Info missing")]
-                return {"messages": update}
-
-            # 保存结果
-            info_file = self.structure.comp_id_dir(comp_id) / "webinfo.json"
-            with open(info_file, 'w', encoding='utf-8') as f:
-                json.dump(info, f, indent=4, ensure_ascii=False)
-
-            self.todo["web_info"] = True
-            update += [HumanMessage(content="✓ Web information scraped")]
-            print(f"✓ Web information scraped for {comp_id}")
-
-        except Exception as e:
-            update += [HumanMessage(content=f"✗ Web information scraping failed: {e}")]
-            print(f"✗ Web information scraping failed for {comp_id}: {e}")
-
-        return {"messages": update}
     
     def Perceive(self, state: AgentState) -> AgentState:
         print("\nPhase 4: Perceiving dataset information...")
@@ -1284,137 +1063,80 @@ class NodeExecutor:
     # Workflow Management Methods
     # ========================================================================
     
-    # def Next(self, state: AgentState) -> AgentState:
-    #     """Complete current task and move to next.
-        
-    #     Args:
-    #         state: Current agent state
-            
-    #     Returns:
-    #         Updated agent state
-    #     """
-    #     current_task = self.todo
-    #     comp_id = current_task["name"]
-        
-        
-    #     current_task["success"] = all([
-    #         current_task["download"],
-    #         current_task["copy"],
-    #         current_task["web_info"],
-    #         current_task["describe"],
-    #         current_task["prepare"],
-    #         current_task["metric"]
-    #     ])
+    def Next(self, state: AgentState):
+        comp_id = self.todo["name"]
 
-    #     print(f"\n✓ Successful for {comp_id}" if current_task["success"] else f"\n✗ Failed for {comp_id}")
-        
-    #     # Save preparation history
-    #     preps_file = self.structure.comp_id_dir(comp_id) / "prepares.json"
-    #     preps = []
-        
-    #     for idx in range(0, len(current_task["prepares"]), 4):
-    #         if idx + 3 < len(current_task["prepares"]):
-    #             prep_entry = {
-    #                 "description": current_task["prepares"][idx].content,
-    #                 "think": current_task["prepares"][idx + 1].content,
-    #                 "code": current_task["prepares"][idx + 2].content,
-    #                 "feedback": current_task["prepares"][idx + 3].content
-    #             }
-    #             preps.append(prep_entry)
-    #     with open(preps_file, "w", encoding='utf-8') as file:
-    #         json.dump(preps, file, indent=4, ensure_ascii=False)
-        
-    #     # Save session logs
-    #     session_file = self.structure.TASK_DIR / f"session-{self.structure.TASK}.txt"
-    #     with open(session_file, "a", encoding='utf-8') as file:
-    #         file.write(f"{'='*15}{comp_id}{'='*15}\n\n")
-    #         for message in state["messages"][current_task["msg_begin"]:]:
-    #             file.write(f"[{type(message).__name__}]\n{message}\n\n\n")
-        
-    #     return {"messages": []}
-    
-    # def _append_info(self, comp_id):
-    #     match = self.csv[self.csv["Name"] == comp_id]
-    #     if not match.empty:
-    #         row = match.iloc[0]
-    #         with open(self.structure.public_dir(comp_id) / "description.txt", "a", encoding="utf-8") as file:
-    #             file.write(append_info.format(
-    #                 modality=row.get('Modality', 'Unknown'),
-    #                 tasktype=row.get('Task', 'Unknown'),
-    #                 filesize=row.get('Final Size', 'Unknown'),
-    #                 cg=row.get('CPU/GPU', 'CPU')
-    #             ))
-    #     else:
-    #         print(f"Competition {comp_id} not found in CSV")
-    
-    # def _create_yaml(self, comp_id):
-    #     data = self.format_yaml.copy()
-    #     with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
-    #         description = file.read()
-    #     data["prompt"]["system_message"] = evolve_description.format(description=description)
-    #     with open(self.structure.utils_dir(comp_id) / "config.yaml", "w", encoding="utf-8") as file:
-    #         yaml.dump(data, file, allow_unicode=True, sort_keys=False)
-            
-    # def _create_solution(self, comp_id):
-    #     with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
-    #         description = file.read()
-    #     sample_solution = self._load_sample_file("sample_solution.py")
-    #     response = self.llm_provider.query(gen_solution_script.format(
-    #         description = description,
-    #         solution_sample = sample_solution
-    #     ))
-    #     _, solution_code = self._clean_code_output(response.content)
-    #     with open(self.structure.evo_dir(comp_id) / "init.py", "w", encoding="utf-8") as file:
-    #         file.write(solution_code)
-            
-    # def Summarize(self, state: AgentState) -> AgentState:
-    #     """Generate final summary of all processed competitions.
-        
-    #     Args:
-    #         state: Current agent state
-            
-    #     Returns:
-    #         Updated agent state (unchanged)
-    #     """
-    #     print(f"\n{'='*60}")
-    #     print("FINAL SUMMARY PHASE")
-    #     print(f"{'='*60}")
-        
-    #     # summarize
-    #     summary(
-    #         comps_dir_1=self.structure.DATA_DIR,
-    #         comps_dir_2=self.structure.COMP_DIR,
-    #         csv_name=self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv",
-    #         json_name_1=self.structure.TASK_DIR / f"traj-prep-{self.structure.TASK}.json",
-    #         json_name_2=self.structure.TASK_DIR / f"traj-perv-{self.structure.TASK}.json",
-    #         TIMEOUT=10
-    #     )
-    #     self.csv = pd.read_csv(self.structure.TASK_DIR / f"overview-{self.structure.TASK}.csv")
-        
-    #     print(f"\n{'='*60}")
-    #     print("PIPELINE COMPLETE - SUMMARY")
-    #     print(f"{'='*60}")
-        
-    #     successful = [task for task in self.dones if task["success"]]
-    #     failed = [task for task in self.dones if not task["success"]]
-        
-    #     print(f"\nSuccessful competitions ({len(successful)}):")
+        self.todo["success"] = all([
+            self.todo["download"],
+            self.todo["copy"],
+            self.todo["web_info"],
+            self.todo["describe"],
+            self.todo["prepare"],
+            self.todo["metric"]
+        ])
 
-    #     for task in successful:
-    #         self._append_info(task["name"])
-    #         self._create_yaml(task["name"])
-    #         self._create_solution(task["name"])
-            
-    #     for task in successful:
-    #         print(f"  - {task['name']}")
-                
-    #     print(f"\nFailed competitions ({len(failed)}):")
-    #     for task in failed:
-    #         errors = ', '.join(task['errors']) if task['errors'] else "Unknown error"
-    #         print(f"  - {task['name']}: {errors}")
-        
-    #     return {"messages": []}
+        print(
+            f"\n✓ Successful for {comp_id}"
+            if self.todo["success"]
+            else f"\n✗ Failed for {comp_id}"
+        )
+
+        # 保存 prepares
+        preps_file = self.structure.comp_id_dir(comp_id) / "prepares.json"
+        preps = []
+
+        for idx in range(0, len(self.todo["prepares"]), 4):
+            if idx + 3 < len(self.todo["prepares"]):
+                prep_entry = {
+                    "description": self.todo["prepares"][idx].content,
+                    "think": self.todo["prepares"][idx + 1].content,
+                    "code": self.todo["prepares"][idx + 2].content,
+                    "feedback": self.todo["prepares"][idx + 3].content
+                }
+                preps.append(prep_entry)
+
+        with open(preps_file, "w", encoding="utf-8") as f:
+            json.dump(preps, f, indent=4, ensure_ascii=False)
+
+        return {
+            "messages": [],
+            "task_result": self.todo
+        }
+
+    def _append_info(self, comp_id):
+        match = self.csv[self.csv["Name"] == comp_id]
+        if not match.empty:
+            row = match.iloc[0]
+            with open(self.structure.public_dir(comp_id) / "description.txt", "a", encoding="utf-8") as file:
+                file.write(append_info.format(
+                    modality=row.get('Modality', 'Unknown'),
+                    tasktype=row.get('Task', 'Unknown'),
+                    filesize=row.get('Final Size', 'Unknown'),
+                    cg=row.get('CPU/GPU', 'CPU')
+                ))
+        else:
+            print(f"Competition {comp_id} not found in CSV")
     
+    def _create_yaml(self, comp_id):
+        data = self.format_yaml.copy()
+        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
+            description = file.read()
+        data["prompt"]["system_message"] = evolve_description.format(description=description)
+        with open(self.structure.utils_dir(comp_id) / "config.yaml", "w", encoding="utf-8") as file:
+            yaml.dump(data, file, allow_unicode=True, sort_keys=False)
+            
+    def _create_solution(self, comp_id):
+        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
+            description = file.read()
+        sample_solution = self._load_sample_file("sample_solution.py")
+        response = self.llm_provider.query(gen_solution_script.format(
+            description = description,
+            solution_sample = sample_solution
+        ))
+        _, solution_code = self._clean_code_output(response.content)
+        with open(self.structure.evo_dir(comp_id) / "init.py", "w", encoding="utf-8") as file:
+            file.write(solution_code)
+        
     # ========================================================================
     # Routing Methods
     # ========================================================================

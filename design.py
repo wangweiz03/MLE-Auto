@@ -8,17 +8,19 @@ from tools.tools import (
                         get_csv_summary, 
                         read_txt_md, 
                         save)
-
+    
+    
 def Graph(batch_name, competition):
-    tools = [list_directory_contents, 
-            get_csv_summary, 
-            read_txt_md, 
-            save]
-            
+    tools = [
+                list_directory_contents, 
+                get_csv_summary, 
+                read_txt_md, 
+                save
+            ]
+
     Nodes = NodeExecutor(
         base_dir = Path("./").resolve(),
         batch_name = batch_name,
-        web_timeout = 80,
         todo = competition,
         tools = tools
     )
@@ -40,7 +42,7 @@ def Graph(batch_name, competition):
     graph.add_node("prepare", Nodes.Prepare)            # bool
     graph.add_node("R6", lambda state:{"messages": []})
     graph.add_node("metric", Nodes.Metric)              # bool
-    ## graph.add_node("next", Nodes.Next)                  # switching
+    graph.add_node("next", Nodes.Next)                  # switching
     ## graph.add_node("R7", lambda state:{"messages": []})
     ## graph.add_node("summarize", Nodes.Summarize)
 
@@ -51,7 +53,7 @@ def Graph(batch_name, competition):
         "R1",
         Nodes.Router1,
         {
-            "failed": END,
+            "failed": "next",
             "successful": "copy"
         }
     )
@@ -60,7 +62,7 @@ def Graph(batch_name, competition):
         "R2",
         Nodes.Router2,
         {
-            "failed": END,
+            "failed": "next",
             "successful": "web_info"
         }
     )
@@ -69,7 +71,7 @@ def Graph(batch_name, competition):
         "R3",
         Nodes.Router3,
         {
-            "failed": END,
+            "failed": "next",
             "successful": "perceive"
         }
     )
@@ -88,7 +90,7 @@ def Graph(batch_name, competition):
         "R5",
         Nodes.Router5,
         {
-            "failed": END,
+            "failed": "next",
             "successful": "prepare"
         }
     )
@@ -97,13 +99,12 @@ def Graph(batch_name, competition):
         "R6",
         Nodes.Router6,
         {
-            "failed": END,
-            "retry": "prepare", # 可以提前到 describe
+            "failed": "next",
+            "retry": "prepare",
             "successful": "metric"
         }
     )
-    graph.add_edge("metric", END)
-    ## graph.add_edge("metric", "next")
+    graph.add_edge("metric", "next")
     ## graph.add_edge("next", "R7")
     ## graph.add_conditional_edges(
     ##     "R7",
@@ -113,6 +114,6 @@ def Graph(batch_name, competition):
     ##         "todo": "download"
     ##     }
     ## )
-    ## graph.add_edge("summarize", END)
+    graph.add_edge("next", END)
     
     return graph
