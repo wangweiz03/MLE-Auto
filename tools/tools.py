@@ -154,6 +154,6 @@ def read_txt_md(file_path: str) -> str:
 @tool
 def save(info_path: str, content: str):
     """Fully overwrite the content in fileinfo.txt. The only EXIT of tool use. Call this to save, and terminate the tool use."""
-    with open(info_path, "a", encoding="utf-8") as f:
+    with open(info_path, "w", encoding="utf-8") as f:
         f.write(content + "\n" + "-"*20 + "\n")
     return f"Successfully saved to fileinfo.txt"
