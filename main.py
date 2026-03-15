@@ -1,4 +1,5 @@
 import asyncio
+import sys
 
 from utils.state import AgentState
 from design import Graph
@@ -83,4 +84,10 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except Exception as e:
+        print(f"Main crashed: {e}", file=sys.stderr)
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()

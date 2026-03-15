@@ -117,9 +117,6 @@ class NodeExecutor:
         )
         
         self.todo = todo
-        
-        with open(self.structure.BASE / "config.yaml", 'r', encoding='utf-8') as file:
-            self.format_yaml = yaml.safe_load(file)
             
         self.csv = None
     
@@ -1116,26 +1113,6 @@ class NodeExecutor:
                 ))
         else:
             print(f"Competition {comp_id} not found in CSV")
-    
-    def _create_yaml(self, comp_id):
-        data = self.format_yaml.copy()
-        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
-            description = file.read()
-        data["prompt"]["system_message"] = evolve_description.format(description=description)
-        with open(self.structure.utils_dir(comp_id) / "config.yaml", "w", encoding="utf-8") as file:
-            yaml.dump(data, file, allow_unicode=True, sort_keys=False)
-            
-    def _create_solution(self, comp_id):
-        with open(self.structure.public_dir(comp_id) / "description.txt", "r", encoding="utf-8") as file:
-            description = file.read()
-        sample_solution = self._load_sample_file("sample_solution.py")
-        response = self.llm_provider.query(gen_solution_script.format(
-            description = description,
-            solution_sample = sample_solution
-        ))
-        _, solution_code = self._clean_code_output(response.content)
-        with open(self.structure.evo_dir(comp_id) / "init.py", "w", encoding="utf-8") as file:
-            file.write(solution_code)
         
     # ========================================================================
     # Routing Methods
