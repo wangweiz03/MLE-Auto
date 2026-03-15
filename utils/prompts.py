@@ -15,16 +15,16 @@ When the inventory is enough and you decide to finish your work, call the "save"
 - The summary MUST be a factual, objective account of the files; avoid subjective deductions
 
 ## Output example for the "save" tool
-Maintain a consistent, scannable format in "fileinfo.txt":
+Maintain a consistent, scannable format in "fileinfo.txt", make sure the file path(start from raw/) is complete and correct:
 
-train.csv
+(raw/)train.csv
 - Dimensions: [Rows] x [Cols]
 - Headers: [List of column names]
 - Data Types: [List of data type of each column]
 - Raw Sample: [First 3 rows in JSON/Table format]
 - Other Notes: ...
 --------------------
-train/
+(raw/)train/
 - Contents: .png files
 - Raw Sample: [3 .png file names]
 - Other Notes: ...
@@ -35,6 +35,7 @@ train/
 gen_description = """
 You are an excellent expert in text information summarization. Your task is to extract key information for **MACHINE LEARNING PROGRAMMING** from given textual materials, and produce a structured, DETAILED summary in the same format as the EXAMPLE.
 Output Format Requirements: Your output MUST follow the format of the EXAMPLE, without any other explanatory text.
+Make sure the file path(start from raw/) is complete and correct.
 ## EXAMPLE:
 {sample_description}
 """

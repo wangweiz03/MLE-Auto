@@ -26,18 +26,23 @@ def summarize(tasks):
     successful = [task for task in tasks if task["success"]]
     failed = [task for task in tasks if not task["success"]]
 
-    print(f"\nSuccessful competitions ({len(successful)}):")
+    with open(f"outputs/{NAME}/summary.txt", "w") as file:
+        print(f"\nSuccessful competitions ({len(successful)}):")
+        file.write(f"\nSuccessful competitions ({len(successful)}):\n")
 
-    for task in successful:
-        print(f"  - {task['name']}")
+        for task in successful:
+            print(f"  - {task['name']}")
+            file.write(f"  - {task['name']}\n")
 
-    print(f"\nFailed competitions ({len(failed)}):")
+        print(f"\nFailed competitions ({len(failed)}):")
+        file.write(f"\nFailed competitions ({len(failed)}):\n")
 
-    for task in failed:
+        for task in failed:
 
-        errors = ", ".join(task["errors"]) if task["errors"] else "Unknown error"
+            errors = ", ".join(task["errors"]) if task["errors"] else "Unknown error"
 
-        print(f"  - {task['name']}: {errors}")
+            print(f"  - {task['name']}: {errors}")
+            file.write(f"  - {task['name']}: {errors}\n")
         
 async def run_competition(comp):
 
