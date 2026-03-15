@@ -1,6 +1,5 @@
 import sys
 import os
-import traceback
 import shutil
 import json
 import yaml
@@ -34,28 +33,6 @@ from utils.prompts import (
     gen_solution_script
 )
 from tools.summary.summary import summary
-
-
-
-# ============================================================================
-# Utility Classes
-# ============================================================================
-
-@contextmanager
-def redirect_stdout_stderr(file_obj):
-    """Context manager to redirect stdout and stderr to a file."""
-    original_stdout = sys.stdout
-    original_stderr = sys.stderr
-    
-    sys.stdout = file_obj
-    sys.stderr = file_obj
-    
-    try:
-        yield
-    finally:
-        sys.stdout = original_stdout
-        sys.stderr = original_stderr
-
 
 # ============================================================================
 # Main NodeExecutor Class
@@ -462,64 +439,58 @@ class NodeExecutor:
         Returns:
             Tuple of (success_flag, error_message)
         """
-        log_file = self.structure.LOGS_PREP_DIR / f"{comp_id}.log"
         
         try:
-            with open(log_file, 'w') as log_f:
-                with redirect_stdout_stderr(log_f):
-                    print(f"Preparing competition: {comp_id}")
-                    
-                    # Clean and recreate directories
-                    for directory in [
-                        self.structure.data_dir(comp_id), 
-                        self.structure.utils_dir(comp_id)
-                    ]:
-                        shutil.rmtree(directory, ignore_errors=True)
-                    
-                    self.structure.data_dir(comp_id).mkdir(parents=True, exist_ok=True)
-                    self.structure.public_dir(comp_id).mkdir(exist_ok=True)
-                    self.structure.private_dir(comp_id).mkdir(exist_ok=True)
-                    self.structure.utils_dir(comp_id).mkdir(exist_ok=True)
-                    
-                    # Get and execute prepare function
-                    prepare_func = self.get_prepare_function(comp_id)
-                    if prepare_func is None:
-                        raise ValueError("No prepare function found, code inexecutable")
-                    
-                    prepare_func(
-                        self.structure.raw_dir(comp_id),
-                        self.structure.public_dir(comp_id),
-                        self.structure.private_dir(comp_id)
-                    )
-                    
-                    # Validate preparation
-                    missing = self.prepare_validation(comp_id)
-                    if missing:
-                        raise ValueError(
-                            f"Prepare script executed successfully, but failed to "
-                            f"pass the file validation: {missing} MISSING. Check your NAMING."
-                        )
-                    
-                    # Copy prepare.py
-                    prepare_source = self.structure.comp_id_dir(comp_id) / "prepare.py"
-                    if prepare_source.exists():
-                        shutil.copy2(
-                            prepare_source, 
-                            self.structure.utils_dir(comp_id) / "prepare.py"
-                        )
-                    
-                    print(f"Successfully prepared {comp_id}")
-                    return True, None
+            print(f"Preparing competition: {comp_id}")
+            
+            # Clean and recreate directories
+            for directory in [
+                self.structure.data_dir(comp_id), 
+                self.structure.utils_dir(comp_id)
+            ]:
+                shutil.rmtree(directory, ignore_errors=True)
+            
+            self.structure.data_dir(comp_id).mkdir(parents=True, exist_ok=True)
+            self.structure.public_dir(comp_id).mkdir(exist_ok=True)
+            self.structure.private_dir(comp_id).mkdir(exist_ok=True)
+            self.structure.utils_dir(comp_id).mkdir(exist_ok=True)
+            
+            # Get and execute prepare function
+            prepare_func = self.get_prepare_function(comp_id)
+            if prepare_func is None:
+                raise ValueError("No prepare function found, code inexecutable")
+            
+            prepare_func(
+                self.structure.raw_dir(comp_id),
+                self.structure.public_dir(comp_id),
+                self.structure.private_dir(comp_id)
+            )
+            
+            # Validate preparation
+            missing = self.prepare_validation(comp_id)
+            if missing:
+                raise ValueError(
+                    f"Prepare script executed successfully, but failed to "
+                    f"pass the file validation: {missing} MISSING. Check your NAMING."
+                )
+            
+            # Copy prepare.py
+            prepare_source = self.structure.comp_id_dir(comp_id) / "prepare.py"
+            if prepare_source.exists():
+                shutil.copy2(
+                    prepare_source, 
+                    self.structure.utils_dir(comp_id) / "prepare.py"
+                )
+            
+            print(f"Successfully prepared {comp_id}")
+            return True, None
                     
         except Exception as e:
             error_msg = str(e)
-            with open(log_file, 'a') as f:
-                f.write(f"{error_msg}\n")
-                f.write(traceback.format_exc())
             return False, error_msg
     
     def prepare_implement(self, comp_id: str) -> None:
-        """Wrapper for prepare_single_competition with logging.
+        """Wrapper for prepare_single_competition.
         
         Args:
             comp_id: Competition ID
@@ -528,31 +499,12 @@ class NodeExecutor:
             Exception: If preparation fails
         """
         success_flag, error_msg = self.prepare_single_competition(comp_id)
-        log_file = self.structure.LOGS_PREP_DIR / f"{comp_id}.log"
         
         if success_flag:
-            # Move log to success directory
-            success_log = self.structure.LOGS_PREP_DIR / "success" / f"{comp_id}.log"
-            if log_file.exists():
-                shutil.move(log_file, success_log)
-            
-            # Record success
-            with open(self.structure.LOGS_PREP_DIR / "success.txt", 'a') as f:
-                f.write(f"{comp_id}\n")
             return
         else:
-            # Move log to failed directory
-            failed_log = self.structure.LOGS_PREP_DIR / "failed" / f"{comp_id}.log"
-            if log_file.exists():
-                shutil.move(log_file, failed_log)
-            
-            # Record failure
-            with open(self.structure.LOGS_PREP_DIR / "failed.txt", 'a') as f:
-                f.write(f"{comp_id}\n")
-            
             # Clean up failed competition
             self._cleanup_failed_competition(comp_id)
-
             raise Exception(error_msg)
     
     def _cleanup_failed_competition(self, comp_id: str) -> None:
@@ -624,45 +576,34 @@ class NodeExecutor:
         """
         print("\nPhase 2: Copying and extracting dataset...")
         comp_id = self.todo["name"]
-        log_file = self.structure.LOGS_COPY_DIR / f"{comp_id}.log"
         update = []
         
         try:
-            with open(log_file, 'w') as log_f:
-                with redirect_stdout_stderr(log_f):
-                    print(f"Processing competition: {comp_id}")
-                    
-                    # Create all necessary directories
-                    directories = [
-                        self.structure.data_comp_id_dir(comp_id),
-                        self.structure.raw_dir(comp_id),
-                        self.structure.data_dir(comp_id),
-                        self.structure.utils_dir(comp_id),
-                        self.structure.public_dir(comp_id),
-                        self.structure.private_dir(comp_id),
-                        self.structure.evo_dir(comp_id)
-                    ]
-                    
-                    for directory in directories:
-                        directory.mkdir(parents=True, exist_ok=True)
-                    
-                    # Copy and extract data
-                    source_zip = self.structure.DOWNLOAD_DIR / comp_id / f"{comp_id}.zip"
-                    target_zip = self.structure.raw_dir(comp_id) / f"{comp_id}.zip"
-                    
-                    if source_zip.exists():
-                        shutil.copy2(source_zip, target_zip)
-                        self.extract(target_zip, self.structure.raw_dir(comp_id))
-                    else:
-                        print(f"Warning: Source zip not found: {source_zip}")
+            print(f"Processing competition: {comp_id}")
             
-            # Move log to success directory
-            success_log = self.structure.LOGS_COPY_DIR / "success" / f"{comp_id}.log"
-            shutil.move(log_file, success_log)
+            # Create all necessary directories
+            directories = [
+                self.structure.data_comp_id_dir(comp_id),
+                self.structure.raw_dir(comp_id),
+                self.structure.data_dir(comp_id),
+                self.structure.utils_dir(comp_id),
+                self.structure.public_dir(comp_id),
+                self.structure.private_dir(comp_id),
+                self.structure.evo_dir(comp_id)
+            ]
             
-            # Record success
-            with open(self.structure.LOGS_COPY_DIR / "success.txt", 'a') as file:
-                file.write(f"{comp_id}\n")
+            for directory in directories:
+                directory.mkdir(parents=True, exist_ok=True)
+            
+            # Copy and extract data
+            source_zip = self.structure.DOWNLOAD_DIR / comp_id / f"{comp_id}.zip"
+            target_zip = self.structure.raw_dir(comp_id) / f"{comp_id}.zip"
+            
+            if source_zip.exists():
+                shutil.copy2(source_zip, target_zip)
+                self.extract(target_zip, self.structure.raw_dir(comp_id))
+            else:
+                print(f"Warning: Source zip not found: {source_zip}")
             
             # Generate tree file
             tree_info = self.get_directory_tree(
@@ -674,26 +615,16 @@ class NodeExecutor:
                 
             # create file info file
             file_file = self.structure.comp_id_dir(comp_id) / "fileinfo.txt"
-            open(file_file, 'w', encoding='utf-8')
+            with open(file_file, 'w', encoding='utf-8') as file:
+                file.write("")
             
             self.todo["copy"] = True
             update += [HumanMessage(content="✓ Dataset copied and extracted")]
             print(f"✓ Dataset copied and extracted for {comp_id}")
             
         except Exception as e:
-            # Record error
-            with open(log_file, 'a') as file:
-                file.write(f"Error: {e}\n")
-                file.write(traceback.format_exc())
+            print(f"Error: {e}\n")
             
-            # Move log to failed directory
-            failed_log = self.structure.LOGS_COPY_DIR / "failed" / f"{comp_id}.log"
-            if log_file.exists():
-                shutil.move(log_file, failed_log)
-            
-            # Record failure
-            with open(self.structure.LOGS_COPY_DIR / "failed.txt", 'a') as file:
-                file.write(f"{comp_id}\n")
             
             # Create empty tree file for failed competitions
             tree_file = self.structure.comp_id_dir(comp_id) / "rawtree.txt"
