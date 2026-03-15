@@ -40,8 +40,8 @@ class Structure:
     def utils_dir(self, comp_id: str) -> Path:
         return self.data_comp_id_dir(comp_id) / "utils"
     
-    def evo_dir(self, comp_id: str) -> Path:
-        return self.data_comp_id_dir(comp_id) / "evo"
+    # def evo_dir(self, comp_id: str) -> Path:
+    #     return self.data_comp_id_dir(comp_id) / "evo"
 
     def public_dir(self, comp_id: str) -> Path:
         return self.data_dir(comp_id) / "public"

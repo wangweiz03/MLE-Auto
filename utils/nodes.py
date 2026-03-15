@@ -589,7 +589,7 @@ class NodeExecutor:
                 self.structure.utils_dir(comp_id),
                 self.structure.public_dir(comp_id),
                 self.structure.private_dir(comp_id),
-                self.structure.evo_dir(comp_id)
+                # self.structure.evo_dir(comp_id)
             ]
             
             for directory in directories:
