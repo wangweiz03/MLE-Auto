@@ -240,55 +240,55 @@ class NodeExecutor:
             raise RuntimeError(f"Failed to extract {compressed_path}: {e}") from e
     
     def _generate_tree(
-        self, 
-        start_path: Path, 
-        max_depth: int = 6, 
-        current_depth: int = 0, 
-        prefix: str = ''
-    ) -> None:
-        """Generate a tree representation of the directory structure.
-        
-        Args:
-            start_path: Starting directory path
-            max_depth: Maximum depth to traverse
-            current_depth: Current traversal depth
-            prefix: Prefix for tree visualization
-        """
+            self, 
+            start_path: Path, 
+            max_depth: int = 6, 
+            current_depth: int = 0, 
+            prefix: str = ''
+        ) -> None:
         if current_depth > max_depth:
             return
         
+        # 1. 只有根节点（第一层）由自己打印
         if current_depth == 0:
             self.tree = f"{start_path}/\n"
-        else:
-            item_type = "/" if start_path.is_dir() else ""
-            self.tree += f"{prefix}{start_path.name}{item_type}\n"
         
-        if start_path.is_dir() and current_depth < max_depth:
-            items = list(start_path.iterdir())
+        if not start_path.is_dir():
+            return
+
+        # 2. 获取并排序子项
+        try:
+            items = sorted(
+                list(start_path.iterdir()), 
+                key=lambda x: (not x.is_dir(), x.name.lower())
+            )
+        except PermissionError:
+            return
+
+        # 3. 处理数量过多的情况
+        if len(items) > 30:
+            ext = items[0].suffix if items[0].suffix else "items"
+            self.tree += f"{prefix}└── *There are {len(items)} {ext}*\n"
+            return
+
+        # 4. 遍历子项，由当前层负责打印子层的“门面”
+        for i, item in enumerate(items):
+            is_last = (i == len(items) - 1)
+            connector = '└── ' if is_last else '├── '
             
-            # Handle directories with many items
-            if len(items) > 30:
-                extension = items[0].suffix if items[0].suffix else "directories"
-                display_extension = (
-                    extension[1:] if extension.startswith('.') else extension
-                )
-                self.tree += (
-                    prefix + "└── " + 
-                    f"*There are {len(items)} {display_extension}*\n"
-                )
-                return
+            # 打印当前子项
+            item_type = "/" if item.is_dir() else ""
+            self.tree += f"{prefix}{connector}{item.name}{item_type}\n"
             
-            items.sort(key=lambda x: (not x.is_dir(), x.name.lower()))
-            
-            for i, item in enumerate(items):
-                is_last = (i == len(items) - 1)
-                connector = '└── ' if is_last else '├── '
-                next_prefix = prefix + ('    ' if is_last else '│   ')
+            # 5. 如果是目录，递归进入，并传入更新后的缩进前缀
+            if item.is_dir() and current_depth < max_depth:
+                # 下一层的前缀：如果是最后一项，后面就空出来；否则后面要带个“│”
+                new_prefix = prefix + ('    ' if is_last else '│   ')
                 self._generate_tree(
                     item, 
                     max_depth, 
                     current_depth + 1, 
-                    prefix + connector
+                    new_prefix
                 )
     
     def get_directory_tree(self, start_path: Path, max_depth: int = 6) -> str:
