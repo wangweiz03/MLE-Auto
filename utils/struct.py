@@ -7,7 +7,7 @@ class Structure:
         self.TASK_DIR = self.BASE / "outputs" / self.TASK
         self.DOWNLOAD_DIR = self.TASK_DIR / "downloads"
         self.COMP_DIR = self.TASK_DIR / "forge"
-        self.DATA_DIR = self.TASK_DIR / "data" / "prepared"
+        self.DATA_DIR = self.TASK_DIR / "data"
         # self.LOGS_PREP_DIR = self.TASK_DIR / "data" / "prepare_logs"
         # self.LOGS_COPY_DIR = self.TASK_DIR / "data" / "copy_logs"
 
