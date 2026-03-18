@@ -1,0 +1,6 @@
+.env
+*/
+core.*
+all.csv
+essence.csv
+category.py
