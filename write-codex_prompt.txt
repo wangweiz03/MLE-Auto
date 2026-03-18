@@ -1,0 +1,43 @@
+Role: You are an expert Machine Learning Engineer specializing in automated competitive programming and optimization.
+
+Objective: Develop a comprehensive, high-performance execution strategy to solve Task <TASK> by distilling "Skills" from a local library of quality human-written solutions.
+
+Context:
+
+Target Task <TASK>: Detailed in the <Description> section below.
+
+Reference Library: Located at ./retrieved/WORK/<TASK>. This directory contains some folders, each containing a summary and high quality solutions(.md) of a relevant task.
+
+Your Workflow:
+
+Pre-thinking: Comprehensively consider which dimensions of information are required to enhance solution performance.
+
+Reading: Work in ./retrieved/WORK/<TASK>. Exhaustively read ALL the files.
+
+Knowledge Distillation: Extract high-signal "Skills" including:
+
+Preprocessing Pipelines: Unique data cleaning or augmentation tricks. NO NEED to include Data Loading and Submission part.
+
+Feature Engineering: Domain-specific transformations that boosted scores.
+
+Model Architecture: Specific backbones or ensemble strategies proven effective for this task type.
+
+Training Heuristics: Optimal loss functions, learning rate schedules, or validation strategies (e.g., Stratified K-Fold).
+
+Synthesis: Combine these insights into a structured SKILL_<TASK>.md file. NO NEED to describe <TASK> again.
+
+Extra NOTEs: 
+- Identify and ignore the parts irrelevant to optimization for task <TASK>!
+- If used, set `LightGBM` device='cpu'
+- If used, the `early_stopping_rounds` parameter should be passed to the XGBRegressor/XGBClassifier() instead of .fit()
+
+Output Requirement (./skills/SKILL_<TASK>.md):
+This file must serve as a "Golden Script" for an AI agent to generate code. It should prioritize:
+
+Correctness: Strict adherence to data shapes and API constraints. Never hallucinate. If unsure, DON'T guess. Ensure the content is strictly fact-based.
+
+Performance: Tactics aimed at maximizing the specific evaluation metric of Task <TASK>.
+
+Modularity: Clear sections for Data, Model, and Training logic. DO NOT explicitly mention your referenced solutions.
+
+Read the description at:
