@@ -8,7 +8,7 @@ from utils.task import Task
 from utils.nodes import NodeExecutor
 
 MAX_CONCURRENT = 4
-NAME = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-glm5-image"
+NAME = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-glm5_mlebench"
 
 def summarize(tasks):
     """
