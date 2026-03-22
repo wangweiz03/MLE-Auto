@@ -19,3 +19,5 @@
 以 Competition 名称为入口，爬取其对应的人类解答 notebooks。爬取策略可通过修改代码实现自定义。根据不同策略爬取的结果，发现
 - 存在 notebook 的 Competition 共 **3636** 条，占比 **33%**；
 - 最新策略为根据 vote 排序，考察 vote top10 notebooks，只爬取其中 金牌 且 vote>15 的任务，共 **422** 条，占比 **4%**。
+
+## `scrape_leaderboards.py`自动爬取竞赛对应榜单
